@@ -1,0 +1,54 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- player — a video/music player built on dotcl + Avalonia + LibVLCSharp.
+       The stack is the same as paalam/plugh: C# only handles boot, the UI/logic lives in src/*.lisp.
+       The split tree comes from plugh, drag-and-drop from paalam, and playback from LibVLCSharp. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Playa</RootNamespace>
+    <AssemblyName>playa</AssemblyName>
+    <Version>0.1</Version>
+    <Product>playa</Product>
+    <Copyright>Copyright © 2026 SANO Masatoshi</Copyright>
+    <ApplicationIcon>playa.ico</ApplicationIcon>
+
+    <!-- DotCL.Runtime's build targets precompile player.asd to fasl in-process and output
+         dotcl.core + the dependency fasls + the manifest (dotcl-deps.txt) into bin/.../dotcl-fasl/.
+         At runtime Program.cs just makes a single LoadFromManifest call. -->
+    <DotclProjectAsd>$(MSBuildProjectDirectory)/src/playa.asd</DotclProjectAsd>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="12.0.4" />
+    <PackageReference Include="Avalonia.Desktop" Version="12.0.4" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.0.4" />
+    <!-- Playback: LibVLCSharp + Avalonia integration (VideoView). The managed side is cross-platform. -->
+    <PackageReference Include="LibVLCSharp.Avalonia" Version="3.9.*" />
+    <!-- Windows-only custom audio mixer output (per-pane volume). The assembly restores on all OSes,
+         but it only runs on Windows (other OSes use libvlc's native volume). -->
+    <PackageReference Include="NAudio" Version="2.*" />
+    <PackageReference Include="DotCL.Runtime" Version="0.1.13" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Copy to output for the runtime window/taskbar icon. -->
+    <Content Include="playa.ico"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
+  </ItemGroup>
+
+  <!-- The native libvlc package differs per OS (this is the only OS-dependent part).
+       Windows: VideoLAN.LibVLC.Windows (bundles win-x86/x64/arm64)
+       macOS  : VideoLAN.LibVLC.Mac (bundles osx)
+       Linux  : no native package on NuGet. Uses the system's libvlc (e.g. apt install libvlc-dev vlc). -->
+  <ItemGroup Condition="$([MSBuild]::IsOSPlatform('Windows'))">
+    <PackageReference Include="VideoLAN.LibVLC.Windows" Version="3.0.*" />
+    <!-- The HKCU registry writes for file associations (Microsoft.Win32.Registry) are
+         included in the net10 framework, so no PackageReference is needed (NU1510). -->
+  </ItemGroup>
+  <ItemGroup Condition="$([MSBuild]::IsOSPlatform('OSX'))">
+    <PackageReference Include="VideoLAN.LibVLC.Mac" Version="3.*" />
+  </ItemGroup>
+
+</Project>
