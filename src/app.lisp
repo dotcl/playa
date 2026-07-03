@@ -634,29 +634,58 @@
             (let ((m (getf d :open-mode)))
               (when (member m '(:append :play)) (setf *open-mode* m)))))))))
 
-(defun %on-key (e)
-  "KeyDown dispatch. Accumulate digits and jump to time on g; otherwise run a command via the keymap."
+(defun %dispatch-key (key mods)
+  "Core key dispatch, independent of the input source. KEY is an Avalonia-style key name
+   (\"B\", \"Space\", \"D3\", \"Return\" …) and MODS a string that may contain Control/Shift/Alt.
+   Returns T if the key was consumed by a command / digit accumulation.
+   Fed both by the Avalonia KeyDown handler (Win/Mac) and by the native XI2 key hook (Linux:
+   the video surface swallows Avalonia keyboard input, so keys arrive via NativeVideoInputLinux)."
   (%ui-activity)   ; key input also counts as activity, so restore the controls
   (handler-case
-      (let* ((key  (dotnet:invoke (dotnet:invoke e "get_Key") "ToString"))
-             (mods (dotnet:invoke (dotnet:invoke e "get_KeyModifiers") "ToString"))
-             (digit (%key-digit key)))
+      (let ((digit (%key-digit key)))
         (cond
           (digit
            (setf *pending* (concatenate 'string *pending* (string digit)))
-           (%show-pending) (dotnet:invoke e "set_Handled" t) (return-from %on-key))
+           (%show-pending) (return-from %dispatch-key t))
           ((string= key "G")
            (when (and (%sel) (plusp (length *pending*)))
              (%pane-goto (%sel) (parse-integer *pending*)))
-           (setf *pending* "") (%show-pending) (dotnet:invoke e "set_Handled" t) (return-from %on-key)))
+           (setf *pending* "") (%show-pending) (return-from %dispatch-key t)))
         ;; Run command (count-aware commands consume it internally via %take-count).
         (let ((id (gethash (%key-string key mods) *keymap*)))
-          (if id (progn (%run-command id) (dotnet:invoke e "set_Handled" t))
-              ;; Unassigned key: discard any leftover count (mistyped digits, etc.).
-              (progn (setf *pending* "") (%show-pending))))
-        ;; Cleanup for commands that did not consume the count (split, etc.).
-        (when (plusp (length *pending*)) (setf *pending* "") (%show-pending)))
+          (cond
+            (id (%run-command id)
+                ;; Cleanup for commands that did not consume the count (split, etc.).
+                (when (plusp (length *pending*)) (setf *pending* "") (%show-pending))
+                t)
+            (t ;; Unassigned key: discard any leftover count (mistyped digits, etc.).
+               (setf *pending* "") (%show-pending) nil))))
+    (error (er) (log-err "dispatch-key" er) nil)))
+
+(defun %on-key (e)
+  "Avalonia KeyDown handler (Windows/macOS). On Linux/X11 the native XI2 key hook is the sole
+   dispatcher (%native-key) — the video surface eats Avalonia keyboard input, and routing every
+   key through one path avoids double-dispatch — so this returns early there."
+  (when (%linux-x11-p) (return-from %on-key))
+  (handler-case
+      (let ((key  (dotnet:invoke (dotnet:invoke e "get_Key") "ToString"))
+            (mods (dotnet:invoke (dotnet:invoke e "get_KeyModifiers") "ToString")))
+        (when (%dispatch-key key mods)
+          (dotnet:invoke e "set_Handled" t)))
     (error (er) (log-err "on-key" er))))
+
+(defun %native-key (keystr)
+  "Native XI2 key hook callback (Linux). KEYSTR is a normalized name from NativeVideoInputLinux,
+   already in \"Control+Shift+B\" form. Runs on the native hook thread, so post to the UI thread."
+  (%ui-post
+   (lambda ()
+     (handler-case
+         ;; Split trailing key from modifier prefix (\"Control+Shift+B\" -> mods=\"Control Shift\", key=\"B\").
+         (let* ((pos (position #\+ keystr :from-end t))
+                (key (if pos (subseq keystr (1+ pos)) keystr))
+                (mods (if pos (subseq keystr 0 pos) "")))
+           (%dispatch-key key mods))
+       (error (er) (log-err "native-key" er))))))
 
 ;;; --- Save/restore session (geometry = split layout only. Contents are not restored) ----
 (defun %session-path ()
@@ -755,6 +784,10 @@
     (dotnet:add-event win "Closed" (lambda (s e) (declare (ignore s e)) (ignore-errors (%save-session))))
     (%start-transport-timer)           ; periodically update each pane's dedicated bar
     (%start-idle-timer)                ; automatically hide controls when idle
+    ;; Once the window is shown the X11 platform handle is valid — set up XDND (Linux only).
+    (dotnet:add-event win "Opened"
+                      (lambda (s e) (declare (ignore s e))
+                        (when (%linux-x11-p) (%setup-linux-xdnd win))))
     ;; If a startup-argument file exists, play it in the first pane.
     (when (and *target-path* (%file-exists *target-path*))
       (dotnet:add-event win "Opened"

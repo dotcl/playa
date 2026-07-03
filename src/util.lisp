@@ -73,7 +73,8 @@
 
 ;;; --- File/string ---------------------------------------------------
 (defun %file-exists (p) (and p (dotnet:static "System.IO.File" "Exists" p)))
-(defun %windows-p () (dotnet:static "System.OperatingSystem" "IsWindows"))
+(defun %windows-p  () (dotnet:static "System.OperatingSystem" "IsWindows"))
+(defun %linux-x11-p () (ignore-errors (dotnet:static "Playa.NativeVideoInputLinux" "IsX11Available")))
 
 (defun %basename (path)
   "The file name part of PATH (directory stripped)."

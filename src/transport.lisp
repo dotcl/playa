@@ -68,9 +68,42 @@
     (dotnet:invoke timer "Start")))
 
 (defun %register-activity ()
-  "Receive mouse movement over the video (native child window) as activity (Windows only)."
-  (when (%windows-p)
-    (ignore-errors
-      (dotnet:static "Playa.NativeVideoInput" "SetActivityHandler"
-                     (dotnet:make-delegate "System.Action"
-                                           (lambda () (%ui-post #'%ui-activity)))))))
+  "Receive mouse movement over the video (native child window) as activity."
+  (let ((h (dotnet:make-delegate "System.Action" (lambda () (%ui-post #'%ui-activity)))))
+    (when (%windows-p)
+      (ignore-errors (dotnet:static "Playa.NativeVideoInput" "SetActivityHandler" h)))
+    (when (%linux-x11-p)
+      (ignore-errors (dotnet:static "Playa.NativeVideoInputLinux" "SetActivityHandler" h))
+      (%setup-linux-keys))))
+
+(defun %setup-linux-keys ()
+  "On Linux/X11 the libvlc video surface prevents Avalonia from raising KeyDown, so keyboard
+   input is captured from XI2 raw key events and dispatched via %native-key. Start the input
+   thread up front so it also works on audio-only / empty panes (no video → no Ensure())."
+  (ignore-errors
+    (dotnet:static "Playa.NativeVideoInputLinux" "SetKeyHandler"
+                   (dotnet:make-delegate
+                    "System.Action`1[[System.String, System.Private.CoreLib]]"
+                    #'%native-key))
+    (dotnet:static "Playa.NativeVideoInputLinux" "StartInput")))
+
+(defun %setup-linux-xdnd (win)
+  "On Linux/X11: register the Avalonia window as an XDND drop target via the proxy mechanism.
+   Must be called after the Window is shown so TryGetPlatformHandle returns the real XID."
+  (ignore-errors
+    (let* ((ph   (dotnet:invoke win "TryGetPlatformHandle"))
+           (xid  (and ph (dotnet:invoke ph "get_Handle"))))
+      (when xid
+        (dotnet:static "Playa.NativeVideoInputLinux" "SetAvaloniaWindow" xid)
+        (dotnet:static "Playa.NativeVideoInputLinux" "SetFileDropHandler"
+          (dotnet:make-delegate
+           "System.Action`2[[System.String, System.Private.CoreLib],[System.Int32, System.Private.CoreLib]]"
+           (lambda (paths-str pane-idx)
+             (%ui-post
+               (lambda ()
+                 (let* ((paths (%split-lines paths-str))
+                        (pane  (or (and (>= pane-idx 0) (nth pane-idx *panes*))
+                                   *selected-pane*)))
+                   (when (and pane paths)
+                     (pane-add-files pane paths))))))))))))
+

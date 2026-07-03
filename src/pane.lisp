@@ -24,17 +24,23 @@
   mute-vol             ; volume before mute (for restoring per-pane mute)
   pending-seek         ; for post-end seek: target ms to apply once playback restarts and reaches Playing
   ab-a ab-b            ; A point / B point (ms) of A-B Repeat. Loops when both are non-nil
+  scene-start          ; range-scene marking in progress: start ms (nil = not marking)
   resume-ms            ; resume position on session restore (applied on first ▶, one-shot)
   (playlist nil) (index 0) source
   (pl-cursor 0)        ; cursor row when Playlist is focused (per pane)
   (recent-cursor 0))   ; cursor row when Recent is focused (per pane)
 
 (defun %ensure-libvlc ()
-  "Lazily create and return the single LibVLC. Pass an empty vector #() for the params string[]."
+  "Lazily create and return the single LibVLC.
+   --no-keyboard-events / --no-mouse-events stop libvlc's X11 video window from selecting
+   input events; otherwise the vout swallows keyboard input and the Avalonia window's
+   KeyDown handler never fires while a video plays (vi-keys die). Mouse is handled by our
+   own native hook, so libvlc doesn't need those events either."
   (or *libvlc*
       (progn
         (dotnet:static "LibVLCSharp.Shared.Core" "Initialize")
-        (setf *libvlc* (dotnet:new "LibVLCSharp.Shared.LibVLC" #())))))
+        (setf *libvlc* (dotnet:new "LibVLCSharp.Shared.LibVLC"
+                                   #("--no-keyboard-events" "--no-mouse-events"))))))
 
 (defun %mp-add-end (mp thunk)
   "Subscribe thunk to MediaPlayer's EndReached (called from the VLC thread, so %ui-post is required inside thunk)."
@@ -306,11 +312,17 @@ Ignore (cancel) specifications beyond the duration (libvlc becomes unstable if e
       (let ((w (dotnet:invoke (dotnet:invoke (pane-vol pane) "get_Bounds") "get_Width")))
         (dotnet:invoke (pane-vol-fill pane) "set_Width"
                        (coerce (* (/ (or (pane-volume pane) 100) 100d0) w) 'double-float))))
-    ;; Windows: hook mouse input of the libvlc video window (idempotent. re-hooks even if the window is recreated on reparent).
-    (when (and (%windows-p) (pane-left-cb pane))
-      (ignore-errors
-        (dotnet:static "Playa.NativeVideoInput" "Ensure"
-                       (dotnet:invoke mp "get_Hwnd") (pane-left-cb pane) (pane-right-cb pane))))))
+    ;; Hook mouse input of the libvlc video window (idempotent — re-hooks on window recreation).
+    (when (pane-left-cb pane)
+      (cond
+        ((%windows-p)
+         (ignore-errors
+           (dotnet:static "Playa.NativeVideoInput" "Ensure"
+                          (dotnet:invoke mp "get_Hwnd") (pane-left-cb pane) (pane-right-cb pane))))
+        ((%linux-x11-p)
+         (ignore-errors
+           (dotnet:static "Playa.NativeVideoInputLinux" "Ensure"
+                          (dotnet:invoke mp "get_XWindow") (pane-left-cb pane) (pane-right-cb pane))))))))
 
 ;;; --- right-click menu (MenuFlyout: can be shown programmatically via ShowAt) ----------
 (defun %build-pane-menu (pane)
@@ -356,9 +368,10 @@ coordinates recorded by NativeVideoInput into Window client coordinates and open
              (menu  (pane-menu pane))
              (tl    (dotnet:static "Avalonia.Controls.TopLevel" "GetTopLevel" vv))
              (scale (dotnet:invoke tl "get_RenderScaling"))   ; for physical px→DIP conversion
-             ;; "physical px offset from the top-left of the video window" recorded by NativeVideoInput.
-             (lx (dotnet:static "Playa.NativeVideoInput" "LastX"))
-             (ly (dotnet:static "Playa.NativeVideoInput" "LastY")))
+             ;; "physical px offset from the top-left of the video window" recorded by the native hook.
+             (ni-cls (if (%windows-p) "Playa.NativeVideoInput" "Playa.NativeVideoInputLinux"))
+             (lx (dotnet:static ni-cls "LastX"))
+             (ly (dotnet:static ni-cls "LastY")))
         (%close-all-menus)
         (dotnet:invoke menu "set_Placement" (dotnet:static "Avalonia.Controls.PlacementMode" "TopEdgeAlignedLeft"))
         (dotnet:invoke menu "set_HorizontalOffset" (coerce (/ lx scale) 'double-float))
@@ -920,6 +933,11 @@ coordinates recorded by NativeVideoInput into Window client coordinates and open
                              :video-view vv :media-player mp :placeholder ph)))
     (dotnet:invoke vv "set_MediaPlayer" mp)
     (dotnet:invoke vv "set_IsVisible" nil)
+    ;; Keep the native video surface out of the keyboard-focus chain (hygiene). Note this is
+    ;; not sufficient on Linux: even with focus on a managed element, Avalonia does not raise
+    ;; KeyDown while the libvlc surface is present, so keys are captured via the native XI2
+    ;; hook instead (NativeVideoInputLinux + %native-key).
+    (ignore-errors (dotnet:invoke vv "set_Focusable" nil))
     (dotnet:invoke ph "set_Text" "Drop video/audio files here")
     (dotnet:invoke ph "set_Foreground" (brush "Gainsboro"))
     (dotnet:invoke ph "set_HorizontalAlignment" (halign "Center"))
@@ -1053,5 +1071,9 @@ coordinates recorded by NativeVideoInput into Window client coordinates and open
 
 (defun pane-dispose (pane)
   (ignore-errors (dotnet:invoke (pane-media-player pane) "Stop"))
+  (when (%linux-x11-p)
+    (ignore-errors
+      (dotnet:static "Playa.NativeVideoInputLinux" "Remove"
+                     (dotnet:invoke (pane-media-player pane) "get_XWindow"))))
   (ignore-errors (dotnet:invoke (pane-video-view pane) "set_MediaPlayer" nil))
   (ignore-errors (dotnet:invoke (pane-media-player pane) "Dispose")))

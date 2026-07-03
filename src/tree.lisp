@@ -243,16 +243,19 @@
 (defun %push-pane-rects ()
   "Publish each pane's screen rectangle (index = position in *panes*) to the native hook,
    so it can resolve the dragged-over / dropped-on pane by coordinate."
-  (when (%windows-p)
-    (ignore-errors
-      (dotnet:static "Playa.NativeVideoInput" "BeginPaneRects")
-      (loop for p in *panes* for i from 0
-            for r = (multiple-value-list (%pane-screen-rect p))
-            when (first r)
-              do (destructuring-bind (l tp rr b) r
-                   (dotnet:static "Playa.NativeVideoInput" "AddPaneRect"
-                                  i (round l) (round tp) (round rr) (round b))))
-      (dotnet:static "Playa.NativeVideoInput" "CommitPaneRects"))))
+  (let ((cls (cond ((%windows-p)   "Playa.NativeVideoInput")
+                   ((%linux-x11-p) "Playa.NativeVideoInputLinux")
+                   (t nil))))
+    (when cls
+      (ignore-errors
+        (dotnet:static cls "BeginPaneRects")
+        (loop for p in *panes* for i from 0
+              for r = (multiple-value-list (%pane-screen-rect p))
+              when (first r)
+                do (destructuring-bind (l tp rr b) r
+                     (dotnet:static cls "AddPaneRect"
+                                    i (round l) (round tp) (round rr) (round b))))
+        (dotnet:static cls "CommitPaneRects")))))
 
 (defun %pane-drag-highlight (idx)
   "Highlight the drop-target pane (index idx) during a drag; idx<0 restores normal selection."
@@ -275,11 +278,12 @@
     (%apply-selection)))
 
 (defun %setup-pane-drag ()
-  "Register the native drag handlers once (Windows only)."
-  (when (%windows-p)
-    (ignore-errors
-      (dotnet:static "Playa.NativeVideoInput" "SetDragHandlers"
-        (dotnet:make-delegate "System.Action`1[[System.Int32, System.Private.CoreLib]]"
-          (lambda (idx) (%ui-post (lambda () (%pane-drag-highlight idx)))))
-        (dotnet:make-delegate "System.Action`2[[System.Int32, System.Private.CoreLib],[System.Int32, System.Private.CoreLib]]"
-          (lambda (from to) (%ui-post (lambda () (%pane-drop from to)))))))))
+  "Register the native drag handlers once (Windows and Linux/X11)."
+  (let ((over-h (dotnet:make-delegate "System.Action`1[[System.Int32, System.Private.CoreLib]]"
+                  (lambda (idx) (%ui-post (lambda () (%pane-drag-highlight idx))))))
+        (drop-h (dotnet:make-delegate "System.Action`2[[System.Int32, System.Private.CoreLib],[System.Int32, System.Private.CoreLib]]"
+                  (lambda (from to) (%ui-post (lambda () (%pane-drop from to)))))))
+    (when (%windows-p)
+      (ignore-errors (dotnet:static "Playa.NativeVideoInput" "SetDragHandlers" over-h drop-h)))
+    (when (%linux-x11-p)
+      (ignore-errors (dotnet:static "Playa.NativeVideoInputLinux" "SetDragHandlers" over-h drop-h)))))
