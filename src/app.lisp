@@ -541,6 +541,15 @@
    (list :mute       "Mute"        (lambda () (when (%sel) (%pane-mute-toggle (%sel)))) "M")
    (list :mute-all   "Mute all"      #'%toggle-mute-all "Shift+M")
    (list :ab-repeat  "A-B Repeat"    (lambda () (when (%sel) (%pane-ab-cycle (%sel)))) "R")
+   ;; Scenes: per-file bookmarks persisted by content id (survive rename/move). See meta.lisp.
+   (list :scene-mark  "Scene: Mark here"  (lambda () (when (%sel) (%scene-mark (%sel)))) "B")
+   (list :scene-range "Scene: Mark range (start / end)"
+         (lambda () (when (%sel) (%scene-mark-range (%sel)))) "Shift+B")
+   (list :scene-next  "Scene: Next (prefix=jump to #n)"
+         (lambda () (when (%sel) (%scene-jump (%sel) (or (%take-count) :next)))) "E")
+   (list :scene-prev  "Scene: Previous" (lambda () (when (%sel) (%scene-jump (%sel) :prev))) "Shift+E")
+   (list :scene-del   "Scene: Delete nearest"
+         (lambda () (when (%sel) (%scene-remove-nearest (%sel)))) "Control+B")
    (list :fullscreen "Fullscreen"          #'%toggle-fullscreen "F")
    (list :playlist   "Playlist"    (lambda () (when (%sel) (%toggle-playlist (%sel)))) "O")
    (list :recent     "Recent Files" (lambda () (when (%sel) (%toggle-recent (%sel)))) "Shift+O")

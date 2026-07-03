@@ -7,6 +7,7 @@
                (:file "util")    ; Global special variables + small helpers (brush/align/log-err/%ui-post)
                (:file "dnd")     ; Generic drag & drop helpers for Avalonia 12
                (:file "pane")    ; pane = VideoView + MediaPlayer + playlist. Creation/playback/drop handling
+               (:file "meta")    ; Per-file metadata keyed by content id (scenes etc.)
                (:file "tree")    ; Split tree (derived from plugh) + in-place rearrangement + split/close commands
                (:file "transport"); Bottom transport bar (selected pane's playback/seek/volume)
                (:file "app")))   ; Avalonia.Application emit + build-main-window + run-playa
