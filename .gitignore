@@ -1,6 +1,11 @@
 # Build output
 bin/
 obj/
+dist/
+
+# boot trace / runtime logs (実行時生成)
+playa-boot.log
+playa-error.log
 
 # IDE / editor
 .vs/

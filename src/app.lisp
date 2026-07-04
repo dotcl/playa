@@ -277,22 +277,8 @@
   (when (> (length *recent*) *recent-max*) (setf *recent* (subseq *recent* 0 *recent-max*))))
 
 (defun %commit-recent ()
-  "Save *recent* and refresh the menu/recent panel (call once after a batch add)."
-  (%save-recent) (%refresh-recent-menu) (ignore-errors (%refresh-all-recent)))
-
-(defun %refresh-recent-menu ()
-  (when *recent-menu*
-    (ignore-errors
-      (let ((items (dotnet:invoke *recent-menu* "get_Items")))
-        (dotnet:invoke items "Clear")
-        (if *recent*
-            (dolist (p *recent*)
-              (let ((pp p))
-                (dotnet:invoke items "Add"
-                               (%menu-item (%basename pp)
-                                           (lambda () (when *selected-pane*
-                                                        (pane-feed-files *selected-pane* (list pp))))))))
-            (dotnet:invoke items "Add" (%menu-item "(none)" nil)))))))
+  "Save *recent* and refresh the Recent Files menu + recent panel (call once after a batch add)."
+  (%save-recent) (ignore-errors (%refresh-native-recent-menu)) (ignore-errors (%refresh-all-recent)))
 
 ;;; --- File association (Windows, per-user HKCU. No admin privileges needed) ------------
 (defparameter *progid* "Playa.Document")
@@ -416,7 +402,10 @@
       (dotnet:invoke c "Add" (%about-text "Libraries" t 12))
       (dolist (d *about-deps*)
         (let ((v (%asm-version d)))
-          (when v (dotnet:invoke c "Add" (%about-text (format nil "  ~a  ~a" d v)))))))))
+          (when v (dotnet:invoke c "Add" (%about-text (format nil "  ~a  ~a" d v))))))
+      ;; Native libvlc version (the bundled/loaded engine, distinct from LibVLCSharp's assembly version).
+      (let ((v (%libvlc-version)))
+        (when v (dotnet:invoke c "Add" (%about-text (format nil "  libvlc  ~a" v))))))))
 
 (defun %show-keylist ()
   (%show-dialog "Key list"
@@ -426,42 +415,66 @@
         (dotnet:invoke c "Add" (%about-text (format nil "  ~a~20T~a" (or (%cmd-key cmd) "(none)") (second cmd)))))
       (dotnet:invoke c "Add" (%about-text "  [number]g           Jump to time (e.g. 3230 g = 32:30)")))))
 
-(defun %menu-item (header fn)
-  (let ((mi (dotnet:new "Avalonia.Controls.MenuItem")))
-    (dotnet:invoke mi "set_Header" header)
+;;; --- Menu bar (NativeMenu) ---------------------------------------------
+;;; One menu definition (NativeMenu) is attached to the window and shown via a NativeMenuBar
+;;; control (see build-main-window). On macOS Avalonia exports it to the system menu bar at the
+;;; top of the screen; on Win/Linux the NativeMenuBar draws it inside the window. Same definition
+;;; everywhere — no per-OS menu code, and no double menu.
+(defun %native-menu-item (header fn)
+  (let ((mi (dotnet:new "Avalonia.Controls.NativeMenuItem" header)))
     (when fn (dotnet:add-event mi "Click" (lambda (s e) (declare (ignore s e))
-                                            (handler-case (funcall fn) (error (er) (log-err "menu" er))))))
+                                            (handler-case (funcall fn) (error (er) (log-err "nmenu" er))))))
     mi))
 
-(defun %build-menu ()
-  "Top menu bar (File / Settings)."
-  (let ((menu (dotnet:new "Avalonia.Controls.Menu"))
-        (file (dotnet:new "Avalonia.Controls.MenuItem"))
-        (settings (dotnet:new "Avalonia.Controls.MenuItem")))
-    (dotnet:invoke file "set_Header" "File")
-    (let ((fi (dotnet:invoke file "get_Items"))
-          (recent (dotnet:new "Avalonia.Controls.MenuItem")))
-      (dotnet:invoke fi "Add" (%menu-item "Open File…"   #'%open-file-dialog))
-      (dotnet:invoke fi "Add" (%menu-item "Open Folder…"   #'%open-folder-dialog))
-      (dotnet:invoke recent "set_Header" "Recent Files")
-      (setf *recent-menu* recent)
-      (dotnet:invoke fi "Add" recent)
-      (%refresh-recent-menu)
-      (dotnet:invoke fi "Add" (dotnet:new "Avalonia.Controls.Separator"))
-      (dotnet:invoke fi "Add" (%menu-item "Exit" (lambda () (when *window* (dotnet:invoke *window* "Close"))))))
-    (dotnet:invoke settings "set_Header" "Settings")
-    (let ((si (dotnet:invoke settings "get_Items")))
-      (dotnet:invoke si "Add" (%menu-item "Settings…" #'%open-settings)))
-    (let ((help (dotnet:new "Avalonia.Controls.MenuItem")))
-      (dotnet:invoke help "set_Header" "Help")
-      (let ((hi (dotnet:invoke help "get_Items")))
-        (dotnet:invoke hi "Add" (%menu-item "Key list" #'%show-keylist))
-        (dotnet:invoke hi "Add" (dotnet:new "Avalonia.Controls.Separator"))
-        (dotnet:invoke hi "Add" (%menu-item "About playa" #'%about)))
-      (let ((mi (dotnet:invoke menu "get_Items")))
-        (dotnet:invoke mi "Add" file)
-        (dotnet:invoke mi "Add" settings)
-        (dotnet:invoke mi "Add" help)))
+(defun %native-submenu (header)
+  "A NativeMenuItem carrying an (empty) NativeMenu, returned as (values item submenu)."
+  (let ((item (dotnet:new "Avalonia.Controls.NativeMenuItem" header))
+        (sub  (dotnet:new "Avalonia.Controls.NativeMenu")))
+    (dotnet:invoke item "set_Menu" sub)
+    (values item sub)))
+
+(defun %refresh-native-recent-menu ()
+  "Repopulate the Recent Files submenu (NativeMenu) from *recent*."
+  (when *native-recent-menu*
+    (ignore-errors
+      (let ((items (dotnet:invoke *native-recent-menu* "get_Items")))
+        (dotnet:invoke items "Clear")
+        (if *recent*
+            (dolist (p *recent*)
+              (let ((pp p))
+                (dotnet:invoke items "Add"
+                               (%native-menu-item (%basename pp)
+                                 (lambda () (when *selected-pane*
+                                              (pane-feed-files *selected-pane* (list pp))))))))
+            (dotnet:invoke items "Add" (%native-menu-item "(none)" nil)))))))
+
+(defun %build-native-menu ()
+  "Build the File / Settings / Help menu bar as a NativeMenu (shown via NativeMenuBar on all OSes)."
+  (let ((menu (dotnet:new "Avalonia.Controls.NativeMenu")))
+    (flet ((add-top (item) (dotnet:invoke (dotnet:invoke menu "get_Items") "Add" item)))
+      ;; File
+      (multiple-value-bind (file fsub) (%native-submenu "File")
+        (let ((fi (dotnet:invoke fsub "get_Items")))
+          (dotnet:invoke fi "Add" (%native-menu-item "Open File…"   #'%open-file-dialog))
+          (dotnet:invoke fi "Add" (%native-menu-item "Open Folder…" #'%open-folder-dialog))
+          (multiple-value-bind (recent rsub) (%native-submenu "Recent Files")
+            (setf *native-recent-menu* rsub)
+            (dotnet:invoke fi "Add" recent))
+          (%refresh-native-recent-menu))
+        (add-top file))
+      ;; Settings
+      (multiple-value-bind (settings ssub) (%native-submenu "Settings")
+        (dotnet:invoke (dotnet:invoke ssub "get_Items") "Add" (%native-menu-item "Settings…" #'%open-settings))
+        (add-top settings))
+      ;; Help — on macOS "About playa" lives in the application (playa) menu (see %setup-mac-app-menu),
+      ;; so Help there is just Key list; on Win/Linux there is no app menu, so include About here too.
+      (multiple-value-bind (help hsub) (%native-submenu "Help")
+        (let ((hi (dotnet:invoke hsub "get_Items")))
+          (dotnet:invoke hi "Add" (%native-menu-item "Key list" #'%show-keylist))
+          (unless (%macos-p)
+            (dotnet:invoke hi "Add" (dotnet:new "Avalonia.Controls.NativeMenuItemSeparator"))
+            (dotnet:invoke hi "Add" (%native-menu-item "About playa" #'%about))))
+        (add-top help)))
     menu))
 
 ;;; --- Global commands + key dispatch -----------------------------------
@@ -672,10 +685,10 @@
     (error (er) (log-err "dispatch-key" er) nil)))
 
 (defun %on-key (e)
-  "Avalonia KeyDown handler (Windows/macOS). On Linux/X11 the native XI2 key hook is the sole
-   dispatcher (%native-key) — the video surface eats Avalonia keyboard input, and routing every
-   key through one path avoids double-dispatch — so this returns early there."
-  (when (%linux-x11-p) (return-from %on-key))
+  "Avalonia KeyDown handler (Windows only). On Linux/X11 and macOS the native key hook is the
+   sole dispatcher (%native-key) — the libvlc video surface eats Avalonia keyboard input, and
+   routing every key through one path avoids double-dispatch — so this returns early there."
+  (when (or (%linux-x11-p) (%macos-p)) (return-from %on-key))
   (handler-case
       (let ((key  (dotnet:invoke (dotnet:invoke e "get_Key") "ToString"))
             (mods (dotnet:invoke (dotnet:invoke e "get_KeyModifiers") "ToString")))
@@ -684,8 +697,8 @@
     (error (er) (log-err "on-key" er))))
 
 (defun %native-key (keystr)
-  "Native XI2 key hook callback (Linux). KEYSTR is a normalized name from NativeVideoInputLinux,
-   already in \"Control+Shift+B\" form. Runs on the native hook thread, so post to the UI thread."
+  "Native key hook callback (Linux XI2 / macOS CGEventTap). KEYSTR is a normalized name already
+   in \"Control+Shift+B\" form. Runs on the native hook thread, so post to the UI thread."
   (%ui-post
    (lambda ()
      (handler-case
@@ -759,12 +772,17 @@
     (%apply-selection)
     ;; Top menu bar + split-tree host. A transparent overlay Canvas on top (for the drag ghost).
     (let ((dock (dotnet:new "Avalonia.Controls.DockPanel"))
-          (menu (%build-menu))
+          ;; One menu definition (NativeMenu) shown via a NativeMenuBar control: on macOS Avalonia
+          ;; moves it to the system menu bar (top of screen) and the in-window bar renders nothing;
+          ;; on Win/Linux the NativeMenuBar draws it inside the window. No per-OS branching, and no
+          ;; double menu (the old Avalonia.Controls.Menu + NativeMenu.SetMenu combo showed both).
+          (menu (dotnet:new "Avalonia.Controls.NativeMenuBar"))
           (plp  (%build-playlist-panel))
           (rcp  (%build-recent-panel))
           (grid (dotnet:new "Avalonia.Controls.Grid"))
           (overlay (dotnet:new "Avalonia.Controls.Canvas")))
       (setf *menu-bar* menu)
+      (dotnet:static "Avalonia.Controls.NativeMenu" "SetMenu" win (%build-native-menu))
       (dotnet:static "Avalonia.Controls.DockPanel" "SetDock" menu (dotnet:static "Avalonia.Controls.Dock" "Top"))
       ;; Single shared side panels, docked at the window's left (below the menu), spanning all panes.
       (dotnet:static "Avalonia.Controls.DockPanel" "SetDock" plp (dotnet:static "Avalonia.Controls.Dock" "Left"))
@@ -796,7 +814,8 @@
     ;; Once the window is shown the X11 platform handle is valid — set up XDND (Linux only).
     (dotnet:add-event win "Opened"
                       (lambda (s e) (declare (ignore s e))
-                        (when (%linux-x11-p) (%setup-linux-xdnd win))))
+                        (when (%linux-x11-p) (%setup-linux-xdnd win))
+                        (%flush-pending-open)))   ; cold-start macOS file activation
     ;; If a startup-argument file exists, play it in the first pane.
     (when (and *target-path* (%file-exists *target-path*))
       (dotnet:add-event win "Opened"
@@ -822,24 +841,80 @@
             (dotnet:invoke timer "Start")))))))
 
 ;;; --- Emit the Avalonia.Application subclass from Lisp -------------------
-(defun %open-external (data)
-  "Add the paths (newline-joined) sent over the Pipe from another process (2nd and later launches)
-   to the active pane's playlist and bring the window to front. Called from the Pipe server
-   thread, so post to the UI thread."
+(defun %open-in-active-pane (paths)
+  "Play PATHS in the active pane (fallback: first pane) and bring the window to front.
+   Posts to the UI thread, so it is safe to call from any thread."
   (%ui-post
    (lambda ()
      (handler-case
-         (let ((paths (remove-if-not #'%file-exists (%split-lines data))))
+         (let ((paths (remove-if-not #'%file-exists paths)))
            (when paths
              (let ((pane (or (%sel) (first *panes*))))
-               (when pane
-                 (pane-feed-files pane paths)
-                 (when *window*
-                   (ignore-errors
-                     (dotnet:invoke *window* "set_WindowState"
-                                    (dotnet:static "Avalonia.Controls.WindowState" "Normal")))
-                   (ignore-errors (dotnet:invoke *window* "Activate")))))))
-       (error (e) (log-err "open-external" e))))))
+               (if pane
+                   (progn
+                     (pane-feed-files pane paths)
+                     (when *window*
+                       (ignore-errors
+                         (dotnet:invoke *window* "set_WindowState"
+                                        (dotnet:static "Avalonia.Controls.WindowState" "Normal")))
+                       (ignore-errors (dotnet:invoke *window* "Activate"))))
+                   ;; Cold start: the file-activation event beat the window. Stash the paths;
+                   ;; %flush-pending-open opens them once the window is up.
+                   (setf *pending-open* (append *pending-open* paths))))))
+       (error (e) (log-err "open-active" e))))))
+
+(defun %flush-pending-open ()
+  "Open any files stashed by %open-in-active-pane before panes existed (cold-start activation)."
+  (when *pending-open*
+    (let ((paths *pending-open*))
+      (setf *pending-open* nil)
+      (%open-in-active-pane paths))))
+
+(defun %open-external (data)
+  "Paths (newline-joined) sent over the Pipe from another process (2nd and later Windows launches).
+   Opened in the active pane. Called from the Pipe server thread."
+  (%open-in-active-pane (%split-lines data)))
+
+;;; --- macOS file activation (Finder "Open With" / Dock drop / file association) ----------
+;;; These arrive as Apple Events (not argv), surfaced by Avalonia as
+;;; IActivatableLifetime.Activated with ActivationKind.File. We route them to the active pane.
+(defparameter *activation-kind-file* 10
+  "ActivationKind.File enum value (Avalonia.Controls.ApplicationLifetimes.ActivationKind).")
+
+(defun %activated-file-paths (e)
+  "Local paths from an ActivatedEventArgs e, only when Kind=File. Empty list otherwise."
+  (handler-case
+      (let ((kind (dotnet:static "System.Convert" "ToInt32" (dotnet:invoke e "get_Kind"))))
+        ;; enum compares awkwardly across the FFI; match by underlying int value.
+        (if (= kind *activation-kind-file*)
+            (let ((files (dotnet:invoke e "get_Files")) (paths '()))
+              (when files
+                (let ((en (dotnet:invoke files "GetEnumerator")))
+                  (loop while (dotnet:invoke en "MoveNext")
+                        do (let* ((item (dotnet:invoke en "get_Current"))
+                                  (p (and item (dotnet:static
+                                                "Avalonia.Platform.Storage.StorageProviderExtensions"
+                                                "TryGetLocalPath" item))))
+                             (when (and p (> (length p) 0)) (push p paths))))))
+              (nreverse paths))
+            '()))
+    (error (err) (log-err "activated-file-paths" err) nil)))
+
+(defun %enable-file-open (app)
+  "macOS: subscribe to file-activation events (Finder Open With / Dock / file association) and
+   open the files in the active pane. No-op on platforms without IActivatableLifetime."
+  (handler-case
+      (let* ((iface (dotnet:static "System.Type" "GetType"
+                                   "Avalonia.Controls.ApplicationLifetimes.IActivatableLifetime, Avalonia.Controls"))
+             (life  (and iface (dotnet:invoke app "TryGetFeature" iface))))
+        (when life
+          (dotnet:invoke life "add_Activated"
+                         (dotnet:make-delegate
+                          "System.EventHandler`1[[Avalonia.Controls.ApplicationLifetimes.ActivatedEventArgs, Avalonia.Controls]]"
+                          (lambda (s e) (declare (ignore s))
+                            (let ((paths (%activated-file-paths e)))
+                              (when paths (%open-in-active-pane paths))))))))
+    (error (e) (log-err "enable-file-open" e))))
 
 (defun %register-single-instance ()
   "Register a path-receiving handler with SingleInstance (C#) (Windows only)."
@@ -851,11 +926,32 @@
                         #'%open-external))
       (error (e) (log-err "register-si" e)))))
 
+(defun %setup-mac-app-menu (app)
+  "macOS: put an \"About playa\" item in the application (leftmost, bold) menu — the one Avalonia
+   otherwise fills with a generic \"About Avalonia\". A bare NativeMenuItem (no child menu) added to
+   the APP-level NativeMenu lands in that menu; Avalonia auto-appends Services/Hide/Quit after it.
+   Must run in the App ctor (before framework init). This is separate from the WINDOW-level
+   NativeMenu (File/Settings/Help) attached in build-main-window."
+  (handler-case
+      (let ((about (dotnet:new "Avalonia.Controls.NativeMenuItem" "About playa"))
+            (menu  (dotnet:new "Avalonia.Controls.NativeMenu")))
+        (dotnet:add-event about "Click"
+                          (lambda (s e) (declare (ignore s e))
+                            (handler-case (%about) (error (er) (log-err "about" er)))))
+        (dotnet:invoke (dotnet:invoke menu "get_Items") "Add" about)
+        (dotnet:static "Avalonia.Controls.NativeMenu" "SetMenu" app menu))
+    (error (e) (log-err "mac-app-menu" e))))
+
 (dotnet:define-class "Playa.App" ("Avalonia.Application")
   (:ctor ()
     (handler-case
         (let ((styles (dotnet:invoke self "get_Styles"))
               (theme  (dotnet:new "Avalonia.Themes.Fluent.FluentTheme")))
+          ;; Application.Name drives the macOS application (leftmost, bold) menu title.
+          ;; Without it Avalonia labels it "Avalonia Application" even when CFBundleName is set.
+          (ignore-errors (dotnet:invoke self "set_Name" "playa"))
+          ;; macOS: give the app menu an "About playa" (replacing Avalonia's default "About Avalonia").
+          (when (%macos-p) (%setup-mac-app-menu self))
           (dotnet:invoke styles "Add" theme))
       (error (e) (log-err "ctor" e))))
   (:methods
@@ -864,7 +960,9 @@
           (let ((life (dotnet:invoke self "get_ApplicationLifetime"))
                 (win  (build-main-window)))
             (dotnet:invoke life "set_MainWindow" win)
-            (%register-single-instance))
+            (%register-single-instance)
+            ;; macOS: Finder "Open With" / Dock / file-association launches arrive as Apple Events.
+            (when (%macos-p) (%enable-file-open self)))
         (error (e) (log-err "init" e))))))
 
 (defun run-playa (&optional target)

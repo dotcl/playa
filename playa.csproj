@@ -40,15 +40,15 @@
 
   <!-- The native libvlc package differs per OS (this is the only OS-dependent part).
        Windows: VideoLAN.LibVLC.Windows (bundles win-x86/x64/arm64)
-       macOS  : VideoLAN.LibVLC.Mac (bundles osx)
+       macOS  : NO NuGet package. VideoLAN.LibVLC.Mac only ships an obsolete 2018 x86_64 dylib
+                (no arm64), so on Apple Silicon it is unusable. Instead libvlc (arm64) is supplied
+                at runtime by %ensure-libvlc (bundled Contents/MacOS/lib → Homebrew → VLC.app), and
+                `make app` bundles VLC.app's arm64 libvlc + plugins into the .app for distribution.
        Linux  : no native package on NuGet. Uses the system's libvlc (e.g. apt install libvlc-dev vlc). -->
   <ItemGroup Condition="$([MSBuild]::IsOSPlatform('Windows'))">
     <PackageReference Include="VideoLAN.LibVLC.Windows" Version="3.0.*" />
     <!-- The HKCU registry writes for file associations (Microsoft.Win32.Registry) are
          included in the net10 framework, so no PackageReference is needed (NU1510). -->
-  </ItemGroup>
-  <ItemGroup Condition="$([MSBuild]::IsOSPlatform('OSX'))">
-    <PackageReference Include="VideoLAN.LibVLC.Mac" Version="3.*" />
   </ItemGroup>
 
 </Project>

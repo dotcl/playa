@@ -30,6 +30,29 @@
   (pl-cursor 0)        ; cursor row when Playlist is focused (per pane)
   (recent-cursor 0))   ; cursor row when Recent is focused (per pane)
 
+(defun %macos-libvlc-dir ()
+  "Directory holding libvlc.dylib on macOS, searched in priority order, or nil.
+   1. bundled next to the executable (Contents/MacOS/lib — populated by `make app`)
+   2. Homebrew's libvlc
+   3. an installed VLC.app
+   The NuGet VideoLAN.LibVLC.Mac package only ships an obsolete x86_64 dylib, so on Apple
+   Silicon LibVLCSharp cannot find a usable libvlc on its own — we point Core.Initialize at one."
+  (let* ((base (ignore-errors (dotnet:static "System.AppContext" "BaseDirectory")))
+         (cands (remove nil
+                        (list (and base (concatenate 'string base "lib"))
+                              "/opt/homebrew/lib"
+                              "/usr/local/lib"
+                              "/Applications/VLC.app/Contents/MacOS/lib"))))
+    (find-if (lambda (d) (%file-exists (concatenate 'string d "/libvlc.dylib"))) cands)))
+
+(defun %macos-vlc-plugin-dir (libdir)
+  "The plugins directory for a given libvlc lib dir, or nil. Homebrew uses <lib>/vlc/plugins;
+   VLC.app and a bundled copy use <lib>/../plugins."
+  (find-if (lambda (d) (and d (%dir-exists d)))
+           (list (concatenate 'string libdir "/vlc/plugins")
+                 (concatenate 'string libdir "/../plugins")
+                 (concatenate 'string libdir "/plugins"))))
+
 (defun %ensure-libvlc ()
   "Lazily create and return the single LibVLC.
    --no-keyboard-events / --no-mouse-events stop libvlc's X11 video window from selecting
@@ -38,9 +61,27 @@
    own native hook, so libvlc doesn't need those events either."
   (or *libvlc*
       (progn
-        (dotnet:static "LibVLCSharp.Shared.Core" "Initialize")
+        ;; macOS: hand Core.Initialize an explicit libvlc directory (see %macos-libvlc-dir), and
+        ;; point VLC_PLUGIN_PATH at the matching plugins dir so libvlc finds its codecs without any
+        ;; external env setup. Other OSes (and macOS when nothing is found) use LibVLCSharp's search.
+        (let ((dir (and (%macos-p) (%macos-libvlc-dir))))
+          (when (and *debug* dir) (log-err "libvlc" (format nil "dir=~a plug=~a" dir (%macos-vlc-plugin-dir dir))))
+          (if dir
+              (let ((plug (%macos-vlc-plugin-dir dir)))
+                (when plug
+                  ;; Must use libc setenv (not .NET SetEnvironmentVariable): libvlc reads the C
+                  ;; runtime's environ via getenv, which .NET's managed copy never reaches.
+                  (ignore-errors
+                    (dotnet:static "Playa.NativeVideoInputMac" "SetEnv" "VLC_PLUGIN_PATH" plug)))
+                (dotnet:static "LibVLCSharp.Shared.Core" "Initialize" dir))
+              (dotnet:static "LibVLCSharp.Shared.Core" "Initialize")))
         (setf *libvlc* (dotnet:new "LibVLCSharp.Shared.LibVLC"
                                    #("--no-keyboard-events" "--no-mouse-events"))))))
+
+(defun %libvlc-version ()
+  "Version string of the native libvlc engine (e.g. \"3.0.18 Vetinari\"), or nil if unavailable.
+   Ensures libvlc is loaded first, so it works even before any media plays."
+  (ignore-errors (dotnet:invoke (%ensure-libvlc) "get_Version")))
 
 (defun %mp-add-end (mp thunk)
   "Subscribe thunk to MediaPlayer's EndReached (called from the VLC thread, so %ui-post is required inside thunk)."
@@ -322,7 +363,14 @@ Ignore (cancel) specifications beyond the duration (libvlc becomes unstable if e
         ((%linux-x11-p)
          (ignore-errors
            (dotnet:static "Playa.NativeVideoInputLinux" "Ensure"
-                          (dotnet:invoke mp "get_XWindow") (pane-left-cb pane) (pane-right-cb pane))))))))
+                          (dotnet:invoke mp "get_XWindow") (pane-left-cb pane) (pane-right-cb pane))))
+        ((%macos-p)
+         ;; macOS: the VideoView (a NativeControlHost) owns the libvlc NSView; MediaPlayer.NSObject
+         ;; stays null, so resolve the NSView handle from the VideoView itself.
+         (ignore-errors
+           (let ((view (dotnet:static "Playa.NativeVideoInputMac" "NSViewOf" (pane-video-view pane))))
+             (dotnet:static "Playa.NativeVideoInputMac" "Ensure"
+                            view (pane-left-cb pane) (pane-right-cb pane)))))))))
 
 ;;; --- right-click menu (MenuFlyout: can be shown programmatically via ShowAt) ----------
 (defun %build-pane-menu (pane)
@@ -369,7 +417,9 @@ coordinates recorded by NativeVideoInput into Window client coordinates and open
              (tl    (dotnet:static "Avalonia.Controls.TopLevel" "GetTopLevel" vv))
              (scale (dotnet:invoke tl "get_RenderScaling"))   ; for physical px→DIP conversion
              ;; "physical px offset from the top-left of the video window" recorded by the native hook.
-             (ni-cls (if (%windows-p) "Playa.NativeVideoInput" "Playa.NativeVideoInputLinux"))
+             (ni-cls (cond ((%windows-p) "Playa.NativeVideoInput")
+                           ((%macos-p)   "Playa.NativeVideoInputMac")
+                           (t            "Playa.NativeVideoInputLinux")))
              (lx (dotnet:static ni-cls "LastX"))
              (ly (dotnet:static ni-cls "LastY")))
         (%close-all-menus)
@@ -755,13 +805,13 @@ coordinates recorded by NativeVideoInput into Window client coordinates and open
   "Remove index i from *recent*, along with its history entry."
   (when (and (>= i 0) (< i (length *recent*)))
     (setf *recent* (append (subseq *recent* 0 i) (subseq *recent* (1+ i))))
-    (ignore-errors (%save-recent) (%refresh-recent-menu))
+    (ignore-errors (%save-recent) (%refresh-native-recent-menu))
     (setf (pane-recent-cursor pane) (max 0 (min (pane-recent-cursor pane) (max 0 (1- (length *recent*))))))
     (%refresh-all-recent)))
 
 (defun %recent-clear (pane)
   (setf *recent* nil)
-  (ignore-errors (%save-recent) (%refresh-recent-menu))
+  (ignore-errors (%save-recent) (%refresh-native-recent-menu))
   (setf (pane-recent-cursor pane) 0)
   (%refresh-all-recent))
 
@@ -1075,5 +1125,9 @@ coordinates recorded by NativeVideoInput into Window client coordinates and open
     (ignore-errors
       (dotnet:static "Playa.NativeVideoInputLinux" "Remove"
                      (dotnet:invoke (pane-media-player pane) "get_XWindow"))))
+  (when (%macos-p)
+    (ignore-errors
+      (dotnet:static "Playa.NativeVideoInputMac" "Remove"
+                     (dotnet:static "Playa.NativeVideoInputMac" "NSViewOf" (pane-video-view pane)))))
   (ignore-errors (dotnet:invoke (pane-video-view pane) "set_MediaPlayer" nil))
   (ignore-errors (dotnet:invoke (pane-media-player pane) "Dispose")))

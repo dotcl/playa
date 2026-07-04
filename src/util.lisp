@@ -8,6 +8,7 @@
 (defvar *selected-pane* nil   "The pane being operated on (focus).")
 (defvar *host* nil            "Border (window center) whose Child is the split tree's control.")
 (defvar *window* nil          "Main Window (used for fullscreen toggle etc.).")
+(defvar *pending-open* nil    "Files from a macOS file-activation that arrived before panes existed; flushed once the window opens.")
 (defvar *menu-bar* nil        "Top menu bar (hidden in fullscreen).")
 (defvar *all-paused* nil      "Toggle state for pausing all panes at once.")
 (defvar *all-muted* nil       "Toggle state for muting all panes (reflected to volume on tick).")
@@ -15,7 +16,7 @@
 (defvar *pause-all-btn* nil)  ; Toolbar's pause-all button (for label updates)
 (defvar *mute-all-btn* nil)   ; Toolbar's mute-all button
 (defvar *recent* nil          "Recent files (newest first).")
-(defvar *recent-menu* nil     "\"Recent Files\" submenu (MenuItem).")
+(defvar *native-recent-menu* nil "\"Recent Files\" submenu (NativeMenu).")
 (defparameter *recent-max* 15)
 (defvar *debug* nil)
 (defvar *open-mode* :append
@@ -73,8 +74,10 @@
 
 ;;; --- File/string ---------------------------------------------------
 (defun %file-exists (p) (and p (dotnet:static "System.IO.File" "Exists" p)))
+(defun %dir-exists (p) (and p (dotnet:static "System.IO.Directory" "Exists" p)))
 (defun %windows-p  () (dotnet:static "System.OperatingSystem" "IsWindows"))
 (defun %linux-x11-p () (ignore-errors (dotnet:static "Playa.NativeVideoInputLinux" "IsX11Available")))
+(defun %macos-p () (ignore-errors (dotnet:static "Playa.NativeVideoInputMac" "IsMacAvailable")))
 
 (defun %basename (path)
   "The file name part of PATH (directory stripped)."

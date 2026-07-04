@@ -245,6 +245,7 @@
    so it can resolve the dragged-over / dropped-on pane by coordinate."
   (let ((cls (cond ((%windows-p)   "Playa.NativeVideoInput")
                    ((%linux-x11-p) "Playa.NativeVideoInputLinux")
+                   ((%macos-p)     "Playa.NativeVideoInputMac")
                    (t nil))))
     (when cls
       (ignore-errors
@@ -286,4 +287,6 @@
     (when (%windows-p)
       (ignore-errors (dotnet:static "Playa.NativeVideoInput" "SetDragHandlers" over-h drop-h)))
     (when (%linux-x11-p)
-      (ignore-errors (dotnet:static "Playa.NativeVideoInputLinux" "SetDragHandlers" over-h drop-h)))))
+      (ignore-errors (dotnet:static "Playa.NativeVideoInputLinux" "SetDragHandlers" over-h drop-h)))
+    (when (%macos-p)
+      (ignore-errors (dotnet:static "Playa.NativeVideoInputMac" "SetDragHandlers" over-h drop-h)))))
