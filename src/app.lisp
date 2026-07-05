@@ -77,8 +77,14 @@
     (dotnet:invoke w "set_Content" tb)
     (%add-pointer-handler w "KeyDownEvent" "Avalonia.Input.KeyEventArgs"
       (lambda (s e) (declare (ignore s))
-        (let ((key  (dotnet:invoke (dotnet:invoke e "get_Key") "ToString"))
-              (mods (dotnet:invoke (dotnet:invoke e "get_KeyModifiers") "ToString")))
+        (let* ((key0 (dotnet:invoke (dotnet:invoke e "get_Key") "ToString"))
+               (mods (dotnet:invoke (dotnet:invoke e "get_KeyModifiers") "ToString"))
+               ;; Same IME fallback as %on-key: a Japanese IME reports letter/digit keys as
+               ;; Key.ImeProcessed, so resolve the real key via PhysicalKey when capturing a binding.
+               (key (or (if (string= key0 "ImeProcessed")
+                            (%phys->key (ignore-errors (dotnet:invoke (dotnet:invoke e "get_PhysicalKey") "ToString")))
+                            key0)
+                        key0)))
           (unless (member key '("LeftShift" "RightShift" "LeftCtrl" "RightCtrl"
                                 "LeftAlt" "RightAlt" "LWin" "RWin") :test #'string=)
             (dotnet:invoke e "set_Handled" t)
@@ -684,15 +690,29 @@
                (setf *pending* "") (%show-pending) nil))))
     (error (er) (log-err "dispatch-key" er) nil)))
 
+(defun %phys->key (phys)
+  "Map an Avalonia PhysicalKey enum name to the Key-style name the keymap uses. Only the few names
+   that differ need fixing: DigitN -> DN, Enter -> Return. Letters (A..Z), Space, NumPadN already match."
+  (cond ((null phys) nil)
+        ((and (= (length phys) 6) (string= (subseq phys 0 5) "Digit")) (format nil "D~a" (char phys 5)))
+        ((string= phys "Enter") "Return")
+        (t phys)))
+
 (defun %on-key (e)
   "Avalonia KeyDown handler (Windows only). On Linux/X11 and macOS the native key hook is the
    sole dispatcher (%native-key) — the libvlc video surface eats Avalonia keyboard input, and
    routing every key through one path avoids double-dispatch — so this returns early there."
   (when (or (%linux-x11-p) (%macos-p)) (return-from %on-key))
   (handler-case
-      (let ((key  (dotnet:invoke (dotnet:invoke e "get_Key") "ToString"))
-            (mods (dotnet:invoke (dotnet:invoke e "get_KeyModifiers") "ToString")))
-        (when (%dispatch-key key mods)
+      (let* ((key0 (dotnet:invoke (dotnet:invoke e "get_Key") "ToString"))
+             (mods (dotnet:invoke (dotnet:invoke e "get_KeyModifiers") "ToString"))
+             ;; A Japanese IME (etc.) swallows bare letter/space/digit shortcuts and reports them as
+             ;; Key.ImeProcessed, so the keymap lookup finds nothing. PhysicalKey still carries the
+             ;; real key regardless of IME state — fall back to it (normalized) so shortcuts keep working.
+             (key (if (string= key0 "ImeProcessed")
+                      (%phys->key (ignore-errors (dotnet:invoke (dotnet:invoke e "get_PhysicalKey") "ToString")))
+                      key0)))
+        (when (and key (%dispatch-key key mods))
           (dotnet:invoke e "set_Handled" t)))
     (error (er) (log-err "on-key" er))))
 
