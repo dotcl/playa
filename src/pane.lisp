@@ -405,17 +405,16 @@ Ignore (cancel) specifications beyond the duration (libvlc becomes unstable if e
     (error (e) (log-err "popup" e))))
 
 (defun %popup-pane-menu (pane)
-  "For native video clicks: Avalonia does not know the pointer position, so convert the cursor screen
-coordinates recorded by NativeVideoInput into Window client coordinates and open at a Window-based offset."
+  "For native video clicks (Windows/Linux): Avalonia does not know the pointer position, so convert
+the cursor screen coordinates recorded by the native hook into Window client coordinates and open at
+a Window-based offset. macOS uses Avalonia's ContextRequested -> %popup-pane-menu-avalonia instead."
   (handler-case
       (let* ((vv    (pane-video-view pane))
              (menu  (pane-menu pane))
              (tl    (dotnet:static "Avalonia.Controls.TopLevel" "GetTopLevel" vv))
              (scale (dotnet:invoke tl "get_RenderScaling"))   ; for physical px→DIP conversion
              ;; "physical px offset from the top-left of the video window" recorded by the native hook.
-             (ni-cls (cond ((%windows-p) "Playa.NativeVideoInput")
-                           ((%macos-p)   "Playa.NativeVideoInputMac")
-                           (t            "Playa.NativeVideoInputLinux")))
+             (ni-cls (if (%windows-p) "Playa.NativeVideoInput" "Playa.NativeVideoInputLinux"))
              (lx (dotnet:static ni-cls "LastX"))
              (ly (dotnet:static ni-cls "LastY")))
         (%close-all-menus)
