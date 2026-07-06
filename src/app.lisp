@@ -555,6 +555,13 @@
          (lambda () (cond ((%pl-active) (%pl-cursor-move (%sel) 1))
                           ((%rc-active) (%recent-cursor-move (%sel) 1))
                           ((%sel) (let ((n (%take-count))) (if n (%pane-vol-set (%sel) n) (%pane-vol-rel (%sel) -5)))))) "J")
+   ;; Playback speed: D = faster (+10%), Shift+D = slower (-10%); a numeric prefix sets an absolute
+   ;; percent (100 D = normal, 50 D = half, 200 D = double). Shown as an OSD %, persisted per pane and
+   ;; reapplied across track changes.
+   (list :speed-up   "Speed +10% (prefix=set %, e.g. 100 D)"
+         (lambda () (when (%sel) (let ((n (%take-count)))
+                                   (if n (%pane-rate-set (%sel) n) (%pane-rate-rel (%sel) 1))))) "D")
+   (list :speed-down "Speed -10%"   (lambda () (when (%sel) (%pane-rate-rel (%sel) -1))) "Shift+D")
    (list :next-track "Next"          (lambda () (when (%sel) (pane-advance (%sel)))) "N")
    (list :prev-track "Previous"          (lambda () (when (%sel) (%pane-prev (%sel)))) "P")
    (list :mute       "Mute"        (lambda () (when (%sel) (%pane-mute-toggle (%sel)))) "M")
@@ -674,6 +681,11 @@
         (cond
           (digit
            (setf *pending* (concatenate 'string *pending* (string digit)))
+           (%show-pending) (return-from %dispatch-key t))
+          ;; Backspace edits the numeric prefix being typed (e.g. 100 -> 10). Only while a prefix is
+          ;; pending; otherwise fall through so Backspace can act as a normal (unbound) key.
+          ((and (string= key "Back") (plusp (length *pending*)))
+           (setf *pending* (subseq *pending* 0 (1- (length *pending*))))
            (%show-pending) (return-from %dispatch-key t))
           ((string= key "G")
            (when (and (%sel) (plusp (length *pending*)))

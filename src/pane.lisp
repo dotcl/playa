@@ -21,6 +21,7 @@
   left-cb right-cb     ; delegates for native hook (created once and reused)
   (repeat :off)        ; :off / :all / :one
   (shuffle nil)
+  (rate 1.0)           ; playback speed multiplier (1.0 = normal). Reapplied on tick / new track.
   mute-vol             ; volume before mute (for restoring per-pane mute)
   pending-seek         ; for post-end seek: target ms to apply once playback restarts and reaches Playing
   ab-a ab-b            ; A point / B point (ms) of A-B Repeat. Loops when both are non-nil
@@ -278,6 +279,27 @@ Ignore (cancel) specifications beyond the duration (libvlc becomes unstable if e
           (dotnet:invoke (pane-vol-fill pane) "set_Width" (coerce (* (/ nv 100d0) w) 'double-float))))
       (%pane-osd pane (format nil "Volume ~d" nv) 1200))))
 
+(defun %apply-pane-rate (pane)
+  "Push the pane's stored playback rate to its MediaPlayer (idempotent; also called each tick so it
+   survives a track change, which resets libvlc's rate to 1.0)."
+  (ignore-errors
+    (dotnet:invoke (pane-media-player pane) "SetRate" (coerce (pane-rate pane) 'single-float))))
+
+(defun %pane-rate-rel (pane steps)
+  "Change playback speed by steps×10% (clamped 0.25–4.0). Persisted on the pane and shown as OSD."
+  (let ((nr (max 0.25 (min 4.0 (+ (pane-rate pane) (* steps 0.1))))))
+    ;; snap to the nearest 0.1 so repeated ±10% stays on clean values (…0.9, 1.0, 1.1…).
+    (setf (pane-rate pane) (/ (fround (* nr 10)) 10))
+    (%apply-pane-rate pane)
+    (%pane-osd pane (format nil "Speed ~,2fx" (pane-rate pane)) 1200)))
+
+(defun %pane-rate-set (pane percent)
+  "Set playback speed to PERCENT% (e.g. 100 = normal, 50 = half, 200 = double). Clamped 25–400.
+   Bound to a numeric-prefixed D (100 D resets to normal), so no separate reset key is needed."
+  (setf (pane-rate pane) (/ (max 25 (min 400 percent)) 100.0))
+  (%apply-pane-rate pane)
+  (%pane-osd pane (format nil "Speed ~,2fx" (pane-rate pane)) 1200))
+
 (defun %pane-ab-cycle (pane)
   "Cycle A-B Repeat with one key: unset→A, A only→B (update A if before A), both→clear."
   (let ((tm (ignore-errors (dotnet:invoke (pane-media-player pane) "get_Time"))))
@@ -348,6 +370,8 @@ Ignore (cancel) specifications beyond the duration (libvlc becomes unstable if e
       (setf (pane-pending-seek pane) nil))
     ;; per-pane volume (0 while all-muted).
     (%apply-pane-volume pane)
+    ;; per-pane playback speed (libvlc resets rate to 1.0 on a new track, so reassert non-default).
+    (when (and playing (/= (pane-rate pane) 1.0)) (%apply-pane-rate pane))
     ;; sync the volume fill with the volume value.
     (ignore-errors
       (let ((w (dotnet:invoke (dotnet:invoke (pane-vol pane) "get_Bounds") "get_Width")))
