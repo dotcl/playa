@@ -354,6 +354,9 @@ Ignore (cancel) specifications beyond the duration (libvlc becomes unstable if e
         (dotnet:invoke (pane-vol-fill pane) "set_Width"
                        (coerce (* (/ (or (pane-volume pane) 100) 100d0) w) 'double-float))))
     ;; Hook mouse input of the libvlc video window (idempotent — re-hooks on window recreation).
+    ;; Windows/Linux only: the native video surface swallows Avalonia pointer events there. On macOS
+    ;; Avalonia raises PointerPressed/ContextRequested even over the libvlc NSView, so clicks are
+    ;; handled by the pane's own Avalonia handlers and no native hook is needed.
     (when (pane-left-cb pane)
       (cond
         ((%windows-p)
@@ -363,14 +366,7 @@ Ignore (cancel) specifications beyond the duration (libvlc becomes unstable if e
         ((%linux-x11-p)
          (ignore-errors
            (dotnet:static "Playa.NativeVideoInputLinux" "Ensure"
-                          (dotnet:invoke mp "get_XWindow") (pane-left-cb pane) (pane-right-cb pane))))
-        ((%macos-p)
-         ;; macOS: the VideoView (a NativeControlHost) owns the libvlc NSView; MediaPlayer.NSObject
-         ;; stays null, so resolve the NSView handle from the VideoView itself.
-         (ignore-errors
-           (let ((view (dotnet:static "Playa.NativeVideoInputMac" "NSViewOf" (pane-video-view pane))))
-             (dotnet:static "Playa.NativeVideoInputMac" "Ensure"
-                            view (pane-left-cb pane) (pane-right-cb pane)))))))))
+                          (dotnet:invoke mp "get_XWindow") (pane-left-cb pane) (pane-right-cb pane))))))))
 
 ;;; --- right-click menu (MenuFlyout: can be shown programmatically via ShowAt) ----------
 (defun %build-pane-menu (pane)
@@ -1014,10 +1010,14 @@ coordinates recorded by NativeVideoInput into Window client coordinates and open
                       (lambda (s e) (declare (ignore s e))
                         (setf *selected-pane* pane) (%apply-selection)
                         (%popup-pane-menu-avalonia pane (pane-container pane))))
-    ;; left-click selection for an empty pane (the native hook handles it during playback).
-    (dotnet:add-event border "PointerPressed"
-                      (lambda (s e) (declare (ignore s e))
-                        (setf *selected-pane* pane) (%apply-selection)))
+    ;; Left-click selects the pane. Tunnel + handledEventsToo so it fires even over the libvlc
+    ;; video surface (a plain bubbling PointerPressed on the border never sees clicks the native
+    ;; video control consumes). On macOS this replaces the CGEventTap left-click path entirely.
+    (%add-pointer-handler border "PointerPressedEvent" "Avalonia.Input.PointerPressedEventArgs"
+                          (lambda (s e) (declare (ignore s e))
+                            (setf *selected-pane* pane) (%apply-selection)))
+    ;; macOS: pane-swap drag via Avalonia pointer events (Win/Linux use the native hook instead).
+    (when (%macos-p) (%setup-macos-pane-drag pane border))
     ;; delegates for the native hook (created once. callbacks go to the UI thread).
     (setf (pane-left-cb pane)
           (dotnet:make-delegate "System.Action"
@@ -1125,9 +1125,6 @@ coordinates recorded by NativeVideoInput into Window client coordinates and open
     (ignore-errors
       (dotnet:static "Playa.NativeVideoInputLinux" "Remove"
                      (dotnet:invoke (pane-media-player pane) "get_XWindow"))))
-  (when (%macos-p)
-    (ignore-errors
-      (dotnet:static "Playa.NativeVideoInputMac" "Remove"
-                     (dotnet:static "Playa.NativeVideoInputMac" "NSViewOf" (pane-video-view pane)))))
+  ;; macOS uses no native hook (Avalonia handles pointer/keys), so nothing to unregister.
   (ignore-errors (dotnet:invoke (pane-video-view pane) "set_MediaPlayer" nil))
   (ignore-errors (dotnet:invoke (pane-media-player pane) "Dispose")))

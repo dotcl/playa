@@ -699,10 +699,12 @@
         (t phys)))
 
 (defun %on-key (e)
-  "Avalonia KeyDown handler (Windows only). On Linux/X11 and macOS the native key hook is the
-   sole dispatcher (%native-key) — the libvlc video surface eats Avalonia keyboard input, and
-   routing every key through one path avoids double-dispatch — so this returns early there."
-  (when (or (%linux-x11-p) (%macos-p)) (return-from %on-key))
+  "Avalonia KeyDown handler (Windows and macOS). On Linux/X11 the libvlc video surface eats
+   Avalonia keyboard input, so there the native XI2 hook (%native-key) is the sole dispatcher and
+   this returns early. On macOS the libvlc NSView does NOT swallow keys — Avalonia KeyDown fires
+   normally — so we dispatch here and need no CGEventTap for the keyboard (avoids the Accessibility
+   permission requirement)."
+  (when (%linux-x11-p) (return-from %on-key))
   (handler-case
       (let* ((key0 (dotnet:invoke (dotnet:invoke e "get_Key") "ToString"))
              (mods (dotnet:invoke (dotnet:invoke e "get_KeyModifiers") "ToString"))

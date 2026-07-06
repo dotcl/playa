@@ -121,7 +121,6 @@ public static class NativeVideoInputMac
 
     static readonly List<Target> _targets = new();
     static readonly object       _lock    = new();
-    static volatile bool         _running;
     static Action?               _onActivity;
     static long                  _lastMove;
     static long                  _lastFire;
@@ -219,11 +218,13 @@ public static class NativeVideoInputMac
         lock (_lock) _targets.RemoveAll(t => t.View == view);
     }
 
-    // Caller must hold _lock.
+    // Caller must hold _lock. _started latches on the first attempt so a tap-create failure
+    // (e.g. missing Accessibility permission) is not retried on every Ensure()/StartInput() tick.
+    static bool _started;
     static void EnsureEventThread()
     {
-        if (_running) return;
-        _running = true;
+        if (_started) return;
+        _started = true;
         Log("starting CGEventTap thread");
         new Thread(EventLoop) { IsBackground = true, Name = "CGEventTap" }.Start();
     }
@@ -233,20 +234,21 @@ public static class NativeVideoInputMac
     {
         _tapProc = TapCallback;
 
+        // Mouse only. Keyboard is handled by Avalonia's own KeyDown on macOS (%on-key) — the libvlc
+        // NSView does not swallow keys there — so the tap need not watch keys.
         ulong mask =
             (1UL << (int)kCGEventLeftMouseDown)  | (1UL << (int)kCGEventLeftMouseUp)   |
             (1UL << (int)kCGEventRightMouseDown) | (1UL << (int)kCGEventRightMouseUp)  |
             (1UL << (int)kCGEventMouseMoved)     |
-            (1UL << (int)kCGEventLeftMouseDragged) | (1UL << (int)kCGEventRightMouseDragged) |
-            (1UL << (int)kCGEventKeyDown);
+            (1UL << (int)kCGEventLeftMouseDragged) | (1UL << (int)kCGEventRightMouseDragged);
 
         _tap = CGEventTapCreate(kCGSessionEventTap, kCGHeadInsertEventTap, kCGEventTapOptionDefault,
                                 mask, _tapProc, IntPtr.Zero);
         if (_tap == IntPtr.Zero)
         {
-            // Most likely Accessibility permission is not granted. Degrade to no-op.
-            Log("CGEventTapCreate failed (grant Accessibility permission to Playa in System Settings › Privacy)");
-            _running = false;
+            // Mouse-over-video click/right-click/drag need Accessibility permission; without it the
+            // tap can't be created. Keyboard is unaffected (it goes through Avalonia). Degrade to no-op.
+            Log("CGEventTapCreate failed (grant Accessibility permission to playa for mouse-over-video)");
             return;
         }
 

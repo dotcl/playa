@@ -243,9 +243,10 @@
 (defun %push-pane-rects ()
   "Publish each pane's screen rectangle (index = position in *panes*) to the native hook,
    so it can resolve the dragged-over / dropped-on pane by coordinate."
+  ;; macOS resolves the dragged-over pane from Avalonia pointer coordinates directly (see
+  ;; %setup-macos-pane-drag), so it needs no rects pushed to a native hook.
   (let ((cls (cond ((%windows-p)   "Playa.NativeVideoInput")
                    ((%linux-x11-p) "Playa.NativeVideoInputLinux")
-                   ((%macos-p)     "Playa.NativeVideoInputMac")
                    (t nil))))
     (when cls
       (ignore-errors
@@ -284,9 +285,58 @@
                   (lambda (idx) (%ui-post (lambda () (%pane-drag-highlight idx))))))
         (drop-h (dotnet:make-delegate "System.Action`2[[System.Int32, System.Private.CoreLib],[System.Int32, System.Private.CoreLib]]"
                   (lambda (from to) (%ui-post (lambda () (%pane-drop from to)))))))
+    ;; macOS uses Avalonia pointer events per pane instead (see %setup-macos-pane-drag).
     (when (%windows-p)
       (ignore-errors (dotnet:static "Playa.NativeVideoInput" "SetDragHandlers" over-h drop-h)))
     (when (%linux-x11-p)
-      (ignore-errors (dotnet:static "Playa.NativeVideoInputLinux" "SetDragHandlers" over-h drop-h)))
-    (when (%macos-p)
-      (ignore-errors (dotnet:static "Playa.NativeVideoInputMac" "SetDragHandlers" over-h drop-h)))))
+      (ignore-errors (dotnet:static "Playa.NativeVideoInputLinux" "SetDragHandlers" over-h drop-h)))))
+
+;;; macOS pane-swap drag via Avalonia pointer events (no CGEventTap). Each pane's border gets
+;;; Tunnel PointerPressed/Moved/Released (Tunnel so events fire even over the libvlc NSView). We
+;;; track press -> move(threshold) -> release and resolve the pane under the pointer from its screen
+;;; coordinates (%pane-at-point), driving the same %pane-drag-highlight / %pane-drop as the native path.
+(defvar *mac-drag-from* nil "Pane where a macOS pane-drag started, or nil.")
+(defvar *mac-drag-x* 0) (defvar *mac-drag-y* 0)
+(defvar *mac-dragging* nil)
+(defvar *mac-drag-over* -1)
+(defparameter *mac-drag-threshold* 6)
+
+(defun %pointer-screen-xy (e border)
+  "Screen (physical px) coordinates of PointerEventArgs e, via the pane's border."
+  (let* ((p  (dotnet:invoke e "GetPosition" border))
+         (sp (dotnet:static "Avalonia.VisualExtensions" "PointToScreen" border p)))
+    (values (dotnet:invoke sp "get_X") (dotnet:invoke sp "get_Y"))))
+
+(defun %setup-macos-pane-drag (pane border)
+  "Wire Avalonia pointer events on PANE's border to drive pane-swap dragging (macOS)."
+  (%add-pointer-handler border "PointerPressedEvent" "Avalonia.Input.PointerPressedEventArgs"
+    (lambda (s e) (declare (ignore s))
+      (when (ignore-errors (dotnet:invoke (dotnet:invoke (dotnet:invoke e "GetCurrentPoint" border)
+                                                         "get_Properties") "get_IsLeftButtonPressed"))
+        (multiple-value-bind (x y) (%pointer-screen-xy e border)
+          (setf *mac-drag-from* pane *mac-drag-x* x *mac-drag-y* y
+                *mac-dragging* nil *mac-drag-over* -1)))))
+  (%add-pointer-handler border "PointerMovedEvent" "Avalonia.Input.PointerEventArgs"
+    (lambda (s e) (declare (ignore s))
+      (when *mac-drag-from*
+        (multiple-value-bind (x y) (%pointer-screen-xy e border)
+          (unless *mac-dragging*
+            (when (or (> (abs (- x *mac-drag-x*)) *mac-drag-threshold*)
+                      (> (abs (- y *mac-drag-y*)) *mac-drag-threshold*))
+              (setf *mac-dragging* t)))
+          (when *mac-dragging*
+            (let* ((tgt (%pane-at-point x y))
+                   (idx (if tgt (position tgt *panes*) -1)))
+              (unless (eql idx *mac-drag-over*)
+                (setf *mac-drag-over* idx)
+                (%pane-drag-highlight (or idx -1)))))))))
+  (%add-pointer-handler border "PointerReleasedEvent" "Avalonia.Input.PointerReleasedEventArgs"
+    (lambda (s e) (declare (ignore s))
+      (when (and *mac-drag-from* *mac-dragging*)
+        (multiple-value-bind (x y) (%pointer-screen-xy e border)
+          (let* ((from (position *mac-drag-from* *panes*))
+                 (tgt  (%pane-at-point x y))
+                 (to   (and tgt (position tgt *panes*))))
+            (%pane-drag-highlight -1)
+            (when (and from to (/= from to)) (%pane-drop from to)))))
+      (setf *mac-drag-from* nil *mac-dragging* nil *mac-drag-over* -1))))
