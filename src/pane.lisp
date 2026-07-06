@@ -13,7 +13,7 @@
 (defstruct pane
   container inner content video-view media-player placeholder
   ;; Dedicated transport
-  strip title play-btn seek seek-fill time-label vol vol-fill
+  strip play-btn seek seek-fill time-label vol vol-fill
   (volume 100)         ; Volume 0-100 (custom bar. slider removed)
   (seeking nil)
   (mix-id -1)          ; Windows: source id of Playa.Mixer (for per-pane volume)
@@ -99,13 +99,12 @@
   (let ((bar   (dotnet:new "Avalonia.Controls.DockPanel"))
         (play  (dotnet:new "Avalonia.Controls.Button"))
         (plbtn (dotnet:new "Avalonia.Controls.Button"))
-        (title (dotnet:new "Avalonia.Controls.TextBlock"))
         (seek  (dotnet:new "Avalonia.Controls.Grid"))     ; thin track
         (fill  (dotnet:new "Avalonia.Controls.Border"))   ; progress fill
         (tl    (dotnet:new "Avalonia.Controls.TextBlock"))
         (vol   (dotnet:new "Avalonia.Controls.Grid"))     ; volume track (thin)
         (vfill (dotnet:new "Avalonia.Controls.Border")))  ; volume fill
-    (setf (pane-play-btn pane) play (pane-title pane) title
+    (setf (pane-play-btn pane) play
           (pane-seek pane) seek (pane-seek-fill pane) fill (pane-time-label pane) tl
           (pane-vol pane) vol (pane-vol-fill pane) vfill)
     (dotnet:invoke bar "set_Background" (brush "DimGray"))
@@ -120,11 +119,6 @@
     (dotnet:invoke plbtn "set_Height" 22d0)
     (dotnet:invoke plbtn "set_Padding" (dotnet:new "Avalonia.Thickness" 0d0))
     (dotnet:add-event plbtn "Click" (lambda (s e) (declare (ignore s e)) (%toggle-playlist pane)))
-    (dotnet:invoke title "set_Text" "(empty)")
-    (dotnet:invoke title "set_Foreground" (brush "Gainsboro"))
-    (dotnet:invoke title "set_FontSize" 11d0)
-    (dotnet:invoke title "set_VerticalAlignment" (valign "Center"))
-    (dotnet:invoke title "set_Margin" (dotnet:new "Avalonia.Thickness" 6d0 0d0 6d0 0d0))
     ;; thin seek track (5px tall, vertically centered) + progress fill. Click/drag to seek to position.
     (dotnet:invoke seek "set_Height" 5d0)
     (dotnet:invoke seek "set_VerticalAlignment" (valign "Center"))
@@ -173,15 +167,15 @@
                             (lambda (s e) (declare (ignore s)) (when (pane-seeking pane) (volset e))))
       (%add-pointer-handler vol "PointerReleasedEvent" "Avalonia.Input.PointerReleasedEventArgs"
                             (lambda (s e) (declare (ignore s e)) (setf (pane-seeking pane) nil))))
+    ;; The file name is NOT in the bar (it pushed the seek track off-screen when long); it goes in
+    ;; the window title instead (active pane's file — see %update-window-title).
     (dotnet:static "Avalonia.Controls.DockPanel" "SetDock" play  (dotnet:static "Avalonia.Controls.Dock" "Left"))
     (dotnet:static "Avalonia.Controls.DockPanel" "SetDock" plbtn (dotnet:static "Avalonia.Controls.Dock" "Left"))
-    (dotnet:static "Avalonia.Controls.DockPanel" "SetDock" title (dotnet:static "Avalonia.Controls.Dock" "Left"))
     (dotnet:static "Avalonia.Controls.DockPanel" "SetDock" vol   (dotnet:static "Avalonia.Controls.Dock" "Right"))
     (dotnet:static "Avalonia.Controls.DockPanel" "SetDock" tl    (dotnet:static "Avalonia.Controls.Dock" "Right"))
     (let ((c (dotnet:invoke bar "get_Children")))
       (dotnet:invoke c "Add" play)
       (dotnet:invoke c "Add" plbtn)
-      (dotnet:invoke c "Add" title)
       (dotnet:invoke c "Add" vol)
       (dotnet:invoke c "Add" tl)
       (dotnet:invoke c "Add" seek))   ; last child = remaining width
@@ -787,7 +781,7 @@ a Window-based offset. macOS uses Avalonia's ContextRequested -> %popup-pane-men
   "Empty the Playlist and Stop."
   (ignore-errors (dotnet:invoke (pane-media-player pane) "Stop"))
   (setf (pane-playlist pane) nil (pane-index pane) 0 (pane-source pane) nil)
-  (ignore-errors (dotnet:invoke (pane-title pane) "set_Text" "(empty)"))
+  (when (eq pane *selected-pane*) (%update-window-title))
   (%refresh-playlist pane))
 
 (defun %toggle-playlist (pane)
@@ -1121,7 +1115,8 @@ a Window-based offset. macOS uses Avalonia's ContextRequested -> %popup-pane-men
                                  #())))
           (dotnet:invoke mp "Play" media))
         (setf (pane-source pane) path)
-        (ignore-errors (dotnet:invoke (pane-title pane) "set_Text" (%basename path))))
+        ;; File name shows in the window title (for the active pane), not the control bar.
+        (when (eq pane *selected-pane*) (%update-window-title)))
     (error (e) (log-err "pane-play" e))))
 
 (defun pane-advance (pane)

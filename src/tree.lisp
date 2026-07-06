@@ -42,6 +42,16 @@
     (if (and pos (> pos 0)) (nth (1- pos) ls) (car (last ls)))))
 
 ;;; --- Selection highlight ----------------------------------------------------
+(defun %update-window-title ()
+  "Show the active pane's playing file in the window title (bare basename), or \"playa\" when none.
+   The file name is not in the per-pane control bar (it pushed the seek track out); this is where it
+   lives, VLC-style. Other panes' files are visible via their Playlist panel."
+  (ignore-errors
+    (when *window*
+      (let* ((pane *selected-pane*)
+             (src  (and pane (pane-source pane))))
+        (dotnet:invoke *window* "set_Title" (if src (%basename src) "playa"))))))
+
 (defun %apply-selection ()
   "Mark the selected pane with a frame and show only that pane's transport (hide unfocused ones)."
   (dolist (pn *panes*)
@@ -51,6 +61,7 @@
                        (if sel (brush "DodgerBlue") (brush "Transparent"))))
       (ignore-errors
         (dotnet:invoke (pane-strip pn) "set_IsVisible" (and sel t)))))
+  (%update-window-title)
   ;; The side panels are shared and always reflect the selected pane: re-render on selection change.
   (%sync-shared-panels))
 

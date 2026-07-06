@@ -512,16 +512,16 @@
         (t nil)))
 
 (defun %show-pending ()
-  "Show the number being entered. Control-panel title (for audio-only) + on-video OSD (for fullscreen). If empty, revert to the track name."
+  "Show the numeric prefix being entered: burned on the video (OSD, for fullscreen / video panes)
+   and mirrored in the window title (so it is visible for audio-only panes too). When empty, the
+   title reverts to the active pane's file name via %update-window-title."
   (let ((pane *selected-pane*))
-    (when (and pane (pane-title pane))
-      (ignore-errors
-        (dotnet:invoke (pane-title pane) "set_Text"
-                       (if (plusp (length *pending*))
-                           (concatenate 'string "⌖ " *pending*)
-                           (if (pane-source pane) (%basename (pane-source pane)) "(empty)")))))
-    (when (and pane (plusp (length *pending*)))
-      (%pane-osd pane (concatenate 'string "⌖ " *pending*) 3000))))
+    (if (plusp (length *pending*))
+        (progn
+          (when pane (%pane-osd pane (concatenate 'string "⌖ " *pending*) 3000))
+          (ignore-errors (when *window*
+                           (dotnet:invoke *window* "set_Title" (concatenate 'string "⌖ " *pending*)))))
+        (%update-window-title))))
 
 ;;; --- Command table + keymap (key-configurable) ----------------
 ;;; Each command = (id label function default-key). The function takes no args and acts on *selected-pane*.
