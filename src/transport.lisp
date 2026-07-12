@@ -101,6 +101,16 @@
                     #'%native-key))
     (dotnet:static "Playa.NativeVideoInputMac" "StartInput")))
 
+(defun %setup-win-thumbnail (win)
+  "On Windows: make the Alt+Tab / taskbar thumbnail and Aero-Peek preview show a *blurred* still of
+   the window instead of the live surface. Must be called after the window is shown so
+   TryGetPlatformHandle returns the real HWND. See WindowThumbnail.cs for the DWM mechanism."
+  (ignore-errors
+    (let* ((ph   (dotnet:invoke win "TryGetPlatformHandle"))
+           (hwnd (and ph (dotnet:invoke ph "get_Handle"))))
+      (when hwnd
+        (dotnet:static "Playa.WindowThumbnail" "Enable" hwnd)))))
+
 (defun %setup-linux-xdnd (win)
   "On Linux/X11: register the Avalonia window as an XDND drop target via the proxy mechanism.
    Must be called after the Window is shown so TryGetPlatformHandle returns the real XID."

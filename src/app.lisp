@@ -835,6 +835,7 @@
     (dotnet:add-event win "Opened"
                       (lambda (s e) (declare (ignore s e))
                         (when (%linux-x11-p) (%setup-linux-xdnd win))
+                        (when (%windows-p) (%setup-win-thumbnail win))   ; blurred Alt+Tab / taskbar preview
                         (%flush-pending-open)))   ; cold-start macOS file activation
     ;; If a startup-argument file exists, play it in the first pane.
     (when (and *target-path* (%file-exists *target-path*))
