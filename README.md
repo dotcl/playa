@@ -1,0 +1,117 @@
+# playa
+
+*English / [日本語](README.ja.md)*
+
+**A split-tiling video / music player written with [dotcl](https://github.com/dotcl/dotcl) (Common Lisp on .NET), [Avalonia](https://avaloniaui.net/) and [LibVLCSharp](https://code.videolan.org/videolan/LibVLCSharp).**
+
+Split the window like Emacs, put a different video in each pane, and play them all at once — each pane keeps its own playlist, its own volume and its own position.
+
+Almost everything — the UI and the application logic — is written in Common Lisp (under `src/`, split by feature). The C# side handles boot plus the platform shims that need native callbacks. The same code runs as a GUI on Windows / macOS / Linux.
+
+> This project doubles as a technical demo of **how far you can push a practical GUI app in dotcl**. Read it as a worked example of "build an Avalonia `Window` from Common Lisp, drive a native media engine, and keep the platform-specific parts at arm's length."
+
+## What makes it different
+
+- **Emacs-style tiling of players.** The window is a split tree (`src/tree.lisp`); `s` / `S` split the selected pane left-right / top-bottom, `x` closes it, `Tab` moves between panes, and `Shift+HJKL` rearranges panes in place. Every leaf is a full player with its own playlist.
+- **The GUI is written in Common Lisp** — even the `Avalonia.Application` subclass is emitted from Lisp via `dotnet:define-class` (`Playa.App`). Assembling `Window` / `Grid` / `VideoView`, wiring events, posting to the Dispatcher — all on the Lisp side.
+- **C# is only boot plus a platform shim.** `Program.cs` preloads the assemblies, loads the precompiled Lisp from a manifest and calls `RUN-PLAYA`. What remains in C# is the code that must hand a function pointer to the OS — the low-level mouse hook and DWM thumbnail on Windows, XI2 / XDND on X11, `NSEvent` / `NSView` on macOS — because the libvlc video surface swallows the input Avalonia would otherwise deliver.
+- **Lisp is ahead-of-time compiled at build time.** `DotCL.Runtime`'s project-core build (`<DotclProjectAsd>`) compiles the ASDF system (`src/playa.asd`) to fasl in-process and puts the dependency fasls + manifest in the output. At runtime nothing is compiled and no sources ship.
+- **Metadata follows the content, not the path.** Scene bookmarks are keyed by a content id (size + head/tail hash, OpenSubtitles style), so renaming or moving a file keeps its marks (`src/meta.lisp`).
+
+## Features
+
+- Split-tile layout with any number of panes, each playing independently; the split geometry is restored on the next launch
+- Per-pane playlist — drag to reorder, repeat / shuffle, jump by cursor, with track lengths fetched in the background
+- Scene bookmarks: mark a point or an A→B range, then jump between them; stored per content id so they survive a rename or move
+- A-B repeat, per-pane volume, mute; pause-all / mute-all across every pane at once
+- vi-style numeric prefixes — `3230g` seeks to 32:30, `30h` rewinds 30 s, `5e` jumps to scene #5
+- Recent files panel and menu, shared across panes
+- Controls (transport strip, selection frame, cursor) auto-hide when idle and come back on any input
+- Drag & drop files or folders onto a pane; dropping onto a specific pane loads it there
+- Customizable key bindings in the settings window, persisted to `keymap.lisp`
+- Windows: single instance (opening a file reuses the running window), per-user file association without admin rights, and a blur-free Alt+Tab / taskbar thumbnail via DWM iconic bitmaps
+- macOS: native menu bar, Finder "Open With" / Dock drop, and a self-contained `.app` that bundles libvlc
+
+## Build and run
+
+Requires: **.NET 10 SDK**, plus libvlc for your platform.
+
+| OS | libvlc |
+|---|---|
+| Windows | bundled automatically (`VideoLAN.LibVLC.Windows`) |
+| macOS | supplied at runtime from the bundle, Homebrew (`brew install vlc`) or an installed VLC.app — no usable NuGet package exists for arm64 |
+| Linux | the system's own (`apt install vlc libvlc-dev` or the distro equivalent) |
+
+```sh
+make build                          # or: dotnet build
+make run                            # or: dotnet run
+make run ARGS=/path/to/movie.mp4    # open a file at startup
+```
+
+## Key bindings (defaults)
+
+| Key | Action |
+|---|---|
+| `Space` / `Shift+Space` | Play / pause the selected pane — or every pane at once |
+| `H` `L` | Seek back / forward (default 10 s, `[count]` = seconds) |
+| `K` `J` | Volume up / down (`[count]` = that value) |
+| `N` / `P` | Next / previous track |
+| `M` / `Shift+M` | Mute the pane / mute everything |
+| `[count]g` | Jump to a time — `3230g` = 32:30 |
+| `R` | A-B repeat |
+| `B` / `Shift+B` | Mark a scene here / mark a scene range (start, then end) |
+| `E` / `Shift+E` / `Control+B` | Next scene (`[count]e` = scene #n) / previous / delete nearest |
+| `F` | Fullscreen |
+| `O` / `Shift+O` | Playlist panel / recent-files panel |
+| `Return` / `Delete` | In a list: play the selection / remove it |
+| `Tab` / `Shift+Tab` | Next / previous pane |
+| `S` / `Shift+S` / `X` | Split left-right / top-bottom / close pane |
+| `Shift+HJKL` | Swap the selected pane with its neighbour (in a list: move the selected row) |
+| `Control+O` / `Control+Shift+O` | Open file / open folder |
+| `Q` | Quit |
+
+Keys can be reassigned in the settings window; the full list is also under Help → Key list.
+
+## Architecture
+
+```
+C#                                   src/*.lisp (Common Lisp)
+──────────────────────────────       ─────────────────────────────────────────
+Program.cs        boot               package.lisp    package definition
+                                     util.lisp       globals, logging, config I/O
+NativeVideoInput*.cs                 dnd.lisp        drag & drop
+  input over the video surface       pane.lisp       pane = VideoView + MediaPlayer
+  (Win hook / X11 XI2 / NSEvent)                     + playlist / side panels
+WindowThumbnail.cs                   meta.lisp       per-content-id metadata, scenes
+  DWM Alt+Tab thumbnail (Win)        tree.lisp       split tree, rearrangement
+Mixer.cs   per-pane volume (Win)     transport.lisp  bottom transport bar
+FileId.cs  content id                app.lisp        Application, window, menus,
+SingleInstance.cs  one window (Win)                  commands, key dispatch
+```
+
+Configuration lives in one place per user — `%APPDATA%\playa\` on Windows,
+`~/.config/playa/` on Linux, `~/Library/Application Support/playa/` on macOS —
+holding `prefs.lisp`, `keymap.lisp`, `session.lisp`, `recent.lisp` and `meta/`.
+All of them are plain readable s-expressions, written atomically and read back
+with `*read-eval*` disabled.
+
+## Dependencies
+
+- [dotcl](https://github.com/dotcl/dotcl) (`DotCL.Runtime`) — Common Lisp on .NET
+- [Avalonia](https://avaloniaui.net/) — cross-platform UI
+- [LibVLCSharp](https://code.videolan.org/videolan/LibVLCSharp) + libvlc — playback
+- [NAudio](https://github.com/naudio/NAudio) — per-pane volume mixing (Windows only)
+
+## macOS .app bundle
+
+```sh
+make app        # -> dist/playa.app
+```
+
+Publishes self-contained (the .NET runtime is bundled, so a Finder launch does
+not depend on shell environment variables) and bundles libvlc + its plugins
+from an installed VLC.app.
+
+## License
+
+MIT — see [LICENSE](LICENSE).
