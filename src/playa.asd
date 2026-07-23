@@ -16,4 +16,11 @@
                (:file "meta")    ; Per-file metadata keyed by content id (scenes etc.)
                (:file "tree")    ; Split tree (derived from plugh) + in-place rearrangement + split/close commands
                (:file "transport"); Bottom transport bar (selected pane's playback/seek/volume)
+               (:file "dialog")  ; Native file/folder pickers (referenced by the command table)
+               (:file "command") ; Command table + keymap + key dispatch (all input sources)
+               (:file "config-io"); Persisted state: recent files, prefs, session geometry
+               (:file "assoc")   ; Windows file association (per-user HKCU)
+               (:file "about")   ; About / Key list dialogs + build metadata
+               (:file "settings-ui") ; Settings window (General / Keys / File association)
+               (:file "menu")    ; NativeMenu menu bar + macOS application menu
                (:file "app")))   ; Avalonia.Application emit + build-main-window + run-playa
