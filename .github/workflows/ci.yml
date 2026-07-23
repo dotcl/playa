@@ -21,15 +21,20 @@ jobs:
       # exercises the dotcl compiler over src/ on every push.
       - run: dotnet build -c Release
 
-  # Building is not enough: the Lisp is compiled into a fasl that is only *loaded* at
-  # startup, so a broken load order (e.g. a defparameter taking #'f by value before f is
-  # defined) compiles clean and dies at launch. Start the app for real and let
-  # PLAYA_AUTOCLOSE_MS close it.
-  startup:
-    runs-on: windows-latest
+  # Compiling is not enough. The Lisp ships as a fasl that is only *loaded* at startup,
+  # so a broken load order -- a defparameter taking #'f by value before f is defined --
+  # builds clean and dies at launch. This repo hit exactly that during the source split.
+  # PLAYA_LOAD_ONLY loads the manifest (evaluating every top-level form) and exits before
+  # the UI starts: a runner has no desktop session and cannot create the VideoView's
+  # native control host.
+  load:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     env:
-      PLAYA_DEBUG: "1"
-      PLAYA_AUTOCLOSE_MS: "5000"
+      PLAYA_LOAD_ONLY: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4

@@ -38,6 +38,17 @@ internal static class Program
             var manifest = Path.Combine(AppContext.BaseDirectory, "dotcl-fasl", "dotcl-deps.txt");
             DotclHost.LoadFromManifest(manifest);
 
+            // Smoke test for CI: loading the manifest above evaluates every top-level form in the
+            // fasl, which is where a broken load order shows up (a defparameter that takes #'f by
+            // value before f is defined compiles fine and only fails here). Getting this far proves
+            // that, and unlike starting the UI it needs no desktop session -- a CI runner cannot
+            // create the VideoView's native control host.
+            if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("PLAYA_LOAD_ONLY")))
+            {
+                Console.WriteLine("playa: fasl loaded (PLAYA_LOAD_ONLY), not starting the UI");
+                return;
+            }
+
             // Pass the first argument (optional: a file to open at startup). run-player blocks until the window is closed.
             object? target = files.Length > 0 ? files[0] : null;
             DotclHost.Call("RUN-PLAYA", target);
