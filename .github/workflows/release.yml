@@ -1,0 +1,90 @@
+name: Release
+
+# Tag v<version> (matching :version in src/playa.asd) to build the installers and
+# attach them to a draft release. Publish the draft by hand after review.
+#
+# macOS is deliberately absent. `make app` bundles libvlc out of an installed VLC.app,
+# and make-app.sh now refuses when that VLC's architecture does not match the target
+# RID -- so a GitHub arm64 runner cannot produce a valid osx-x64 bundle. Shipping an
+# arm64-only .app that nobody has launched is worse than telling macOS users to build
+# from source, which the README does. Add the job once a Mac can verify the result.
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  check-version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: tag must match src/playa.asd :version
+        run: |
+          TAG="${GITHUB_REF_NAME#v}"
+          VER="$(sed -n 's/.*:version[[:space:]]*"\([^"]*\)".*/\1/p' src/playa.asd | head -1)"
+          echo "tag=$TAG asd=$VER"
+          test "$TAG" = "$VER"
+
+  windows:
+    needs: check-version
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - run: choco install innosetup -y --no-progress
+      - run: powershell -ExecutionPolicy Bypass -File packaging\windows\build.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-installers
+          path: dist/playa-setup-*.exe
+          if-no-files-found: error
+
+  linux:
+    needs: check-version
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      # No image conversion step: the AppImage/tarball icon is a committed PNG.
+      # libvlc is not bundled either, so nothing else is needed to build.
+      - run: make appimage
+      - run: make tarball
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-${{ matrix.runner }}
+          # dist/playa-* excludes the appimagetool binary make-appimage.sh caches under dist/
+          path: |
+            dist/playa-*.AppImage
+            dist/playa-*.tar.gz
+          if-no-files-found: error
+
+  release:
+    needs: [windows, linux]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: create draft release with all artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -la artifacts/
+          gh release create "$GITHUB_REF_NAME" \
+            --repo "$GITHUB_REPOSITORY" \
+            --draft \
+            --title "playa $GITHUB_REF_NAME" \
+            --generate-notes \
+            artifacts/*

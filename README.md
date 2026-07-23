@@ -159,6 +159,11 @@ triple the download for no benefit.
 
 ## macOS .app bundle
 
+Releases carry Windows and Linux builds only — on macOS, build from source. The
+bundling step needs a VLC.app of the matching architecture, which the release runners
+cannot supply for both, and an untested bundle is worse than a build instruction. A
+macOS release will follow once one can be verified on real hardware.
+
 ```sh
 make app        # -> dist/playa.app
 ```

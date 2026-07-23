@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      # A Release build AOT-compiles the whole Lisp side (project-core build), so this
+      # exercises the dotcl compiler over src/ on every push.
+      - run: dotnet build -c Release
+
+  # Building is not enough: the Lisp is compiled into a fasl that is only *loaded* at
+  # startup, so a broken load order (e.g. a defparameter taking #'f by value before f is
+  # defined) compiles clean and dies at launch. Start the app for real and let
+  # PLAYA_AUTOCLOSE_MS close it.
+  startup:
+    runs-on: windows-latest
+    env:
+      PLAYA_DEBUG: "1"
+      PLAYA_AUTOCLOSE_MS: "5000"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet run -c Release
