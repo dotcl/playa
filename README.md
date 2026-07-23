@@ -123,6 +123,23 @@ with `*read-eval*` disabled.
 - [LibVLCSharp](https://code.videolan.org/videolan/LibVLCSharp) + libvlc — playback
 - [NAudio](https://github.com/naudio/NAudio) — per-pane volume mixing (Windows only)
 
+## Windows installer
+
+```sh
+make win-installer                  # both x64 and arm64
+make win-installer ARCH=arm64       # one architecture
+```
+
+Requires Inno Setup 6: `winget install --id JRSoftware.InnoSetup`. Produces
+`dist/playa-setup-<arch>.exe` — a per-user install under
+`%LOCALAPPDATA%\Programs\playa`, so no administrator rights are needed. The .NET
+runtime is bundled. File associations are not touched by the installer; register
+them from Settings → File association, which writes only to HKCU.
+
+Each installer carries libvlc for its own architecture only. The NuGet package
+ships x86, x64 and arm64 side by side (~280 MB together), which would otherwise
+triple the download for no benefit.
+
 ## macOS .app bundle
 
 ```sh

@@ -122,6 +122,22 @@ Linux は `~/.config/playa/`、macOS は `~/Library/Application Support/playa/` 
 - [LibVLCSharp](https://code.videolan.org/videolan/LibVLCSharp) + libvlc — 再生
 - [NAudio](https://github.com/naudio/NAudio) — ペインごとの音量ミキシング（Windows のみ）
 
+## Windows インストーラ
+
+```sh
+make win-installer                  # x64 と arm64 の両方
+make win-installer ARCH=arm64       # 片方だけ
+```
+
+Inno Setup 6 が必要: `winget install --id JRSoftware.InnoSetup`。
+`dist/playa-setup-<arch>.exe` ができる。`%LOCALAPPDATA%\Programs\playa` へのユーザー単位
+インストールなので**管理者権限は不要**。.NET ランタイムは同梱される。ファイル関連付けは
+インストーラでは触らない — 設定 → File association から登録する（HKCU のみ書き換え）。
+
+インストーラには**そのアーキテクチャの libvlc だけ**が入る。NuGet パッケージは x86 / x64 /
+arm64 を並べて持っている（合計 280MB ほど）ので、そのままでは何の得もなくダウンロードが
+3倍になる。
+
 ## macOS の .app バンドル
 
 ```sh
