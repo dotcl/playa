@@ -78,20 +78,32 @@ Keys can be reassigned in the settings window; the full list is also under Help 
 
 ## Architecture
 
-```
-C#                                   src/*.lisp (Common Lisp)
-──────────────────────────────       ─────────────────────────────────────────
-Program.cs        boot               package.lisp    package definition
-                                     util.lisp       globals, logging, config I/O
-NativeVideoInput*.cs                 dnd.lisp        drag & drop
-  input over the video surface       pane.lisp       pane = VideoView + MediaPlayer
-  (Win hook / X11 XI2 / NSEvent)                     + playlist / side panels
-WindowThumbnail.cs                   meta.lisp       per-content-id metadata, scenes
-  DWM Alt+Tab thumbnail (Win)        tree.lisp       split tree, rearrangement
-Mixer.cs   per-pane volume (Win)     transport.lisp  bottom transport bar
-FileId.cs  content id                app.lisp        Application, window, menus,
-SingleInstance.cs  one window (Win)                  commands, key dispatch
-```
+The Lisp side (`src/`, in load order — earlier files' definitions are visible to later ones):
+
+| | |
+|---|---|
+| `package.lisp` | package definition |
+| `util.lisp` | globals, logging, config directory + atomic s-expr I/O |
+| `dnd.lisp` | drag & drop |
+| `pane.lisp` | a pane: VideoView + MediaPlayer, its transport, context menu, construction |
+| `playlist.lisp` | shared Playlist panel, repeat / shuffle / reorder |
+| `recent-panel.lisp` | shared Recent Files panel |
+| `meta.lisp` | per-content-id metadata and scene bookmarks |
+| `tree.lisp` | the split tree and its rearrangement |
+| `transport.lisp` | bottom transport bar for the selected pane |
+| `dialog.lisp` | native file / folder pickers |
+| `command.lisp` | command table, keymap, key dispatch for every input source |
+| `config-io.lisp` | persisted recent files / prefs / session geometry |
+| `assoc.lisp` | Windows file association (HKCU) |
+| `about.lisp` | About and Key list dialogs |
+| `settings-ui.lisp` | Settings window |
+| `menu.lisp` | menu bar and macOS application menu |
+| `app.lisp` | the `Avalonia.Application` subclass, main window, `run-playa` |
+
+The C# side is boot plus the shims that need a native callback: `Program.cs`
+(startup), `NativeVideoInput*.cs` (input over the video surface — Windows hook,
+X11 XI2, macOS NSEvent), `WindowThumbnail.cs` (DWM Alt+Tab thumbnail),
+`Mixer.cs` (per-pane volume), `FileId.cs` (content id), `SingleInstance.cs`.
 
 Configuration lives in one place per user — `%APPDATA%\playa\` on Windows,
 `~/.config/playa/` on Linux, `~/Library/Application Support/playa/` on macOS —

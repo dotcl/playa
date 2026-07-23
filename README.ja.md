@@ -78,20 +78,32 @@ make run ARGS=/path/to/movie.mp4    # 起動時にファイルを開く
 
 ## 構成
 
-```
-C#                                   src/*.lisp (Common Lisp)
-──────────────────────────────       ─────────────────────────────────────────
-Program.cs        起動               package.lisp    パッケージ定義
-                                     util.lisp       グローバル、ログ、設定 I/O
-NativeVideoInput*.cs                 dnd.lisp        ドラッグ & ドロップ
-  ビデオ面上の入力                    pane.lisp       ペイン = VideoView +
-  (Win フック / X11 XI2 / NSEvent)                    MediaPlayer + プレイリスト
-WindowThumbnail.cs                   meta.lisp       内容 ID 単位のメタ、シーン
-  DWM の Alt+Tab サムネ (Win)         tree.lisp       分割ツリー、並べ替え
-Mixer.cs   ペイン毎の音量 (Win)       transport.lisp  下部トランスポートバー
-FileId.cs  内容 ID                    app.lisp        Application、ウィンドウ、
-SingleInstance.cs  単一窓 (Win)                       メニュー、コマンド、キー
-```
+Lisp 側（`src/`、ロード順。先のファイルの定義が後のファイルから見える）:
+
+| | |
+|---|---|
+| `package.lisp` | パッケージ定義 |
+| `util.lisp` | グローバル、ログ、設定ディレクトリとアトミックな S 式 I/O |
+| `dnd.lisp` | ドラッグ & ドロップ |
+| `pane.lisp` | ペイン: VideoView + MediaPlayer、専用トランスポート、右クリックメニュー、生成 |
+| `playlist.lisp` | 共有プレイリストパネル、リピート / シャッフル / 並べ替え |
+| `recent-panel.lisp` | 共有 Recent Files パネル |
+| `meta.lisp` | 内容 ID 単位のメタデータとシーンブックマーク |
+| `tree.lisp` | 分割ツリーと再配置 |
+| `transport.lisp` | 選択ペイン用の下部トランスポートバー |
+| `dialog.lisp` | ネイティブのファイル / フォルダピッカー |
+| `command.lisp` | コマンドテーブル、キーマップ、全入力経路のキーディスパッチ |
+| `config-io.lisp` | 永続化（Recent Files / 設定 / セッションの分割形状） |
+| `assoc.lisp` | Windows のファイル関連付け（HKCU） |
+| `about.lisp` | About / Key list ダイアログ |
+| `settings-ui.lisp` | 設定ウィンドウ |
+| `menu.lisp` | メニューバーと macOS のアプリケーションメニュー |
+| `app.lisp` | `Avalonia.Application` サブクラス、メインウィンドウ、`run-playa` |
+
+C# 側は起動処理と、ネイティブコールバックが必要なシムのみ: `Program.cs`（起動）、
+`NativeVideoInput*.cs`（ビデオ面上の入力 — Windows フック / X11 XI2 / macOS NSEvent）、
+`WindowThumbnail.cs`（DWM の Alt+Tab サムネイル）、`Mixer.cs`（ペインごとの音量）、
+`FileId.cs`（内容 ID）、`SingleInstance.cs`。
 
 設定はユーザーごとに一箇所にまとまっている — Windows は `%APPDATA%\playa\`、
 Linux は `~/.config/playa/`、macOS は `~/Library/Application Support/playa/` —
