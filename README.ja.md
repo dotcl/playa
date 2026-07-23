@@ -8,6 +8,11 @@ Emacs のようにウィンドウを分割し、各ペインに別々の動画�
 
 ![4本の動画を 2x2 分割で同時再生](docs/screenshots/split.png)
 
+<p align="center">
+<img src="docs/screenshots/playlist.png" width="59%" alt="プレイリストパネル（キューと各トラックの長さ）">
+<img src="docs/screenshots/keys.png" width="38%" alt="設定ウィンドウのキー割り当て">
+</p>
+
 <sub>スクリーンショット: <a href="https://studio.blender.org/films/">Blender Foundation のオープンムービー</a> — <em>Big Buck Bunny</em> / <em>Sintel</em> / <em>Tears of Steel</em> / <em>Caminandes 3: Llamigos</em>、(CC) Blender Foundation, CC-BY 3.0。</sub>
 
 UI もアプリケーションロジックもほぼすべて Common Lisp で書かれている（`src/` 以下、機能ごとに分割）。C# 側が担当するのは起動処理と、ネイティブコールバックが必要なプラットフォーム固有部分だけ。同じコードが Windows / macOS / Linux で GUI として動く。

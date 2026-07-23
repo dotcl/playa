@@ -8,7 +8,12 @@ Split the window like Emacs, put a different video in each pane, and play them a
 
 ![Four videos playing at once in a 2x2 split](docs/screenshots/split.png)
 
-<sub>Screenshot: <a href="https://studio.blender.org/films/">Blender Foundation open movies</a> — <em>Big Buck Bunny</em>, <em>Sintel</em>, <em>Tears of Steel</em> and <em>Caminandes 3: Llamigos</em>, (CC) Blender Foundation, CC-BY 3.0.</sub>
+<p align="center">
+<img src="docs/screenshots/playlist.png" width="59%" alt="Playlist panel, showing the queue and per-track lengths">
+<img src="docs/screenshots/keys.png" width="38%" alt="Key bindings in the settings window">
+</p>
+
+<sub>Screenshots: <a href="https://studio.blender.org/films/">Blender Foundation open movies</a> — <em>Big Buck Bunny</em>, <em>Sintel</em>, <em>Tears of Steel</em> and <em>Caminandes 3: Llamigos</em>, (CC) Blender Foundation, CC-BY 3.0.</sub>
 
 Almost everything — the UI and the application logic — is written in Common Lisp (under `src/`, split by feature). The C# side handles boot plus the platform shims that need native callbacks. The same code runs as a GUI on Windows / macOS / Linux.
 
