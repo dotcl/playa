@@ -6,6 +6,10 @@
 
 Emacs のようにウィンドウを分割し、各ペインに別々の動画を置いて同時に再生する。ペインはそれぞれ独立したプレイリスト・音量・再生位置を持つ。
 
+![4本の動画を 2x2 分割で同時再生](docs/screenshots/split.png)
+
+<sub>スクリーンショット: <a href="https://studio.blender.org/films/">Blender Foundation のオープンムービー</a> — <em>Big Buck Bunny</em> / <em>Sintel</em> / <em>Tears of Steel</em> / <em>Caminandes 3: Llamigos</em>、(CC) Blender Foundation, CC-BY 3.0。</sub>
+
 UI もアプリケーションロジックもほぼすべて Common Lisp で書かれている（`src/` 以下、機能ごとに分割）。C# 側が担当するのは起動処理と、ネイティブコールバックが必要なプラットフォーム固有部分だけ。同じコードが Windows / macOS / Linux で GUI として動く。
 
 > このプロジェクトは **dotcl で実用的な GUI アプリをどこまで書けるか** の技術デモも兼ねている。「Common Lisp から Avalonia の `Window` を組み立て、ネイティブのメディアエンジンを駆動し、プラットフォーム依存部分を切り離して扱う」実例として読める。

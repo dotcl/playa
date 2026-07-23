@@ -6,6 +6,10 @@
 
 Split the window like Emacs, put a different video in each pane, and play them all at once — each pane keeps its own playlist, its own volume and its own position.
 
+![Four videos playing at once in a 2x2 split](docs/screenshots/split.png)
+
+<sub>Screenshot: <a href="https://studio.blender.org/films/">Blender Foundation open movies</a> — <em>Big Buck Bunny</em>, <em>Sintel</em>, <em>Tears of Steel</em> and <em>Caminandes 3: Llamigos</em>, (CC) Blender Foundation, CC-BY 3.0.</sub>
+
 Almost everything — the UI and the application logic — is written in Common Lisp (under `src/`, split by feature). The C# side handles boot plus the platform shims that need native callbacks. The same code runs as a GUI on Windows / macOS / Linux.
 
 > This project doubles as a technical demo of **how far you can push a practical GUI app in dotcl**. Read it as a worked example of "build an Avalonia `Window` from Common Lisp, drive a native media engine, and keep the platform-specific parts at arm's length."
