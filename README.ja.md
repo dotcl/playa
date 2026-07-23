@@ -122,6 +122,23 @@ Linux は `~/.config/playa/`、macOS は `~/Library/Application Support/playa/` 
 - [LibVLCSharp](https://code.videolan.org/videolan/LibVLCSharp) + libvlc — 再生
 - [NAudio](https://github.com/naudio/NAudio) — ペインごとの音量ミキシング（Windows のみ）
 
+## Linux (AppImage / tar.gz)
+
+```sh
+make appimage       # -> dist/playa-<version>-<arch>.AppImage
+make tarball        # -> dist/playa-<version>-<arch>.tar.gz (install.sh 付き)
+```
+
+どちらも self-contained で publish するので .NET ランタイムは同梱される。**libvlc は同梱
+されない** — Linux で使える NuGet パッケージが存在しないため、再生はディストリの VLC を使う
+(`apt install vlc`)。両方のランチャが起動時に libvlc の有無を確認し、無ければ入れるべき
+パッケージ名を出す。これが無いと `libvlc.so: cannot open shared object file` という
+何も分からないエラーになる。libvlc が ldconfig のキャッシュ外にある場合は
+`PLAYA_SKIP_LIBVLC_CHECK=1` で回避できる。
+
+tarball の `install.sh` は `~/.local/` 以下（バイナリ・`.desktop`・アイコン）に root 権限
+なしでインストールする。`uninstall.sh` はそれらだけを消す。
+
 ## Windows インストーラ
 
 ```sh

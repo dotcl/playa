@@ -123,6 +123,23 @@ with `*read-eval*` disabled.
 - [LibVLCSharp](https://code.videolan.org/videolan/LibVLCSharp) + libvlc — playback
 - [NAudio](https://github.com/naudio/NAudio) — per-pane volume mixing (Windows only)
 
+## Linux (AppImage / tar.gz)
+
+```sh
+make appimage       # -> dist/playa-<version>-<arch>.AppImage
+make tarball        # -> dist/playa-<version>-<arch>.tar.gz (with install.sh)
+```
+
+Both publish self-contained, so the .NET runtime comes along. **libvlc does not**:
+VideoLAN publishes no usable Linux NuGet package, so playback uses the distro's own
+VLC (`apt install vlc`). Both launchers check for it up front and name the package
+to install — without that, a missing engine surfaces as
+`libvlc.so: cannot open shared object file`, which says nothing useful. Set
+`PLAYA_SKIP_LIBVLC_CHECK=1` if your libvlc lives outside the ldconfig cache.
+
+`install.sh` from the tarball installs under `~/.local/` (binary, `.desktop` entry
+and icon) with no root access; `uninstall.sh` removes exactly those.
+
 ## Windows installer
 
 ```sh

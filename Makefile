@@ -3,6 +3,8 @@
 #   make run                起動 (引数は ARGS で: make run ARGS=/path/to/movie.mp4)
 #   make publish            publish (RID 自動判定。既定は self-contained=false)
 #   make app                macOS: dist/playa.app を作る (ランタイム + libvlc 同梱で自己完結)
+#   make appimage           Linux: dist/playa-<version>-<arch>.AppImage を作る
+#   make tarball            Linux: dist/playa-<version>-<arch>.tar.gz を作る (install.sh 付き)
 #   make win-installer      Windows: dist/playa-setup-<arch>.exe を作る (Inno Setup)
 #   make clean              bin/ obj/ dist/ を消す
 #
@@ -30,7 +32,7 @@ endif
 
 PUBLISH_DIR := dist/publish-$(RID)
 
-.PHONY: build run publish app win-installer clean
+.PHONY: build run publish app appimage tarball win-installer clean
 
 build:
 	dotnet build -c $(CONFIG)
@@ -57,6 +59,25 @@ ifneq ($(UNAME_S),Darwin)
 endif
 	$(MAKE) publish SELF_CONTAINED=true
 	PUBLISH_DIR="$(PUBLISH_DIR)" RID="$(RID)" packaging/macos/make-app.sh
+
+# Linux AppImage。ランタイム同梱で publish して make-appimage.sh に委譲。
+# libvlc は同梱しない (Linux 版の NuGet が無い)。実行にはディストリの vlc が要る。
+appimage:
+ifneq ($(UNAME_S),Linux)
+	@echo "make appimage は Linux 専用です (現在: $(UNAME_S))。macOS では make app を使ってください。"
+	@exit 1
+endif
+	$(MAKE) publish SELF_CONTAINED=true
+	PUBLISH_DIR="$(PUBLISH_DIR)" RID="$(RID)" packaging/linux/make-appimage.sh
+
+# Linux tar.gz (XDG 準拠の install.sh / uninstall.sh 付き)。
+tarball:
+ifneq ($(UNAME_S),Linux)
+	@echo "make tarball は Linux 専用です (現在: $(UNAME_S))。"
+	@exit 1
+endif
+	$(MAKE) publish SELF_CONTAINED=true
+	PUBLISH_DIR="$(PUBLISH_DIR)" RID="$(RID)" packaging/linux/make-tarball.sh
 
 # Windows インストーラ (Inno Setup)。Windows 専用。
 # self-contained publish -> packaging/windows/build.ps1 が ISCC を両 RID で回す。
