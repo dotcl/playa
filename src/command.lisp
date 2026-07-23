@@ -36,16 +36,16 @@
         (t nil)))
 
 (defun %show-pending ()
-  "Show the number being entered. Control-panel title (for audio-only) + on-video OSD (for fullscreen). If empty, revert to the track name."
+  "Show the numeric prefix being entered: burned on the video (OSD, for fullscreen / video panes)
+   and mirrored in the window title (so it is visible for audio-only panes too). When empty, the
+   title reverts to the active pane's file name via %update-window-title."
   (let ((pane *selected-pane*))
-    (when (and pane (pane-title pane))
-      (ignore-errors
-        (dotnet:invoke (pane-title pane) "set_Text"
-                       (if (plusp (length *pending*))
-                           (concatenate 'string "⌖ " *pending*)
-                           (if (pane-source pane) (%basename (pane-source pane)) "(empty)")))))
-    (when (and pane (plusp (length *pending*)))
-      (%pane-osd pane (concatenate 'string "⌖ " *pending*) 3000))))
+    (if (plusp (length *pending*))
+        (progn
+          (when pane (%pane-osd pane (concatenate 'string "⌖ " *pending*) 3000))
+          (ignore-errors (when *window*
+                           (dotnet:invoke *window* "set_Title" (concatenate 'string "⌖ " *pending*)))))
+        (%update-window-title))))
 
 ;;; --- Command table + keymap (key-configurable) ----------------
 ;;; Each command = (id label function default-key). The function takes no args and acts on *selected-pane*.
@@ -79,6 +79,13 @@
          (lambda () (cond ((%pl-active) (%pl-cursor-move (%sel) 1))
                           ((%rc-active) (%recent-cursor-move (%sel) 1))
                           ((%sel) (let ((n (%take-count))) (if n (%pane-vol-set (%sel) n) (%pane-vol-rel (%sel) -5)))))) "J")
+   ;; Playback speed: D = faster (+10%), Shift+D = slower (-10%); a numeric prefix sets an absolute
+   ;; percent (100 D = normal, 50 D = half, 200 D = double). Shown as an OSD %, persisted per pane and
+   ;; reapplied across track changes.
+   (list :speed-up   "Speed +10% (prefix=set %, e.g. 100 D)"
+         (lambda () (when (%sel) (let ((n (%take-count)))
+                                   (if n (%pane-rate-set (%sel) n) (%pane-rate-rel (%sel) 1))))) "D")
+   (list :speed-down "Speed -10%"   (lambda () (when (%sel) (%pane-rate-rel (%sel) -1))) "Shift+D")
    (list :next-track "Next"          (lambda () (when (%sel) (pane-advance (%sel)))) "N")
    (list :prev-track "Previous"          (lambda () (when (%sel) (%pane-prev (%sel)))) "P")
    (list :mute       "Mute"        (lambda () (when (%sel) (%pane-mute-toggle (%sel)))) "M")
@@ -165,6 +172,11 @@
           (digit
            (setf *pending* (concatenate 'string *pending* (string digit)))
            (%show-pending) (return-from %dispatch-key t))
+          ;; Backspace edits the numeric prefix being typed (e.g. 100 -> 10). Only while a prefix is
+          ;; pending; otherwise fall through so Backspace can act as a normal (unbound) key.
+          ((and (string= key "Back") (plusp (length *pending*)))
+           (setf *pending* (subseq *pending* 0 (1- (length *pending*))))
+           (%show-pending) (return-from %dispatch-key t))
           ((string= key "G")
            (when (and (%sel) (plusp (length *pending*)))
              (%pane-goto (%sel) (parse-integer *pending*)))
@@ -189,10 +201,12 @@
         (t phys)))
 
 (defun %on-key (e)
-  "Avalonia KeyDown handler (Windows only). On Linux/X11 and macOS the native key hook is the
-   sole dispatcher (%native-key) — the libvlc video surface eats Avalonia keyboard input, and
-   routing every key through one path avoids double-dispatch — so this returns early there."
-  (when (or (%linux-x11-p) (%macos-p)) (return-from %on-key))
+  "Avalonia KeyDown handler (Windows and macOS). On Linux/X11 the libvlc video surface eats
+   Avalonia keyboard input, so there the native XI2 hook (%native-key) is the sole dispatcher and
+   this returns early. On macOS the libvlc NSView does NOT swallow keys — Avalonia KeyDown fires
+   normally — so we dispatch here and need no CGEventTap for the keyboard (avoids the Accessibility
+   permission requirement)."
+  (when (%linux-x11-p) (return-from %on-key))
   (handler-case
       (let* ((key0 (dotnet:invoke (dotnet:invoke e "get_Key") "ToString"))
              (mods (dotnet:invoke (dotnet:invoke e "get_KeyModifiers") "ToString"))

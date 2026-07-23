@@ -313,7 +313,7 @@
   "Empty the Playlist and Stop."
   (ignore-errors (dotnet:invoke (pane-media-player pane) "Stop"))
   (setf (pane-playlist pane) nil (pane-index pane) 0 (pane-source pane) nil)
-  (ignore-errors (dotnet:invoke (pane-title pane) "set_Text" "(empty)"))
+  (when (eq pane *selected-pane*) (%update-window-title))
   (%refresh-playlist pane))
 
 (defun %toggle-playlist (pane)

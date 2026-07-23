@@ -75,9 +75,10 @@
     (when (%linux-x11-p)
       (ignore-errors (dotnet:static "Playa.NativeVideoInputLinux" "SetActivityHandler" h))
       (%setup-linux-keys))
-    (when (%macos-p)
-      (ignore-errors (dotnet:static "Playa.NativeVideoInputMac" "SetActivityHandler" h))
-      (%setup-macos-keys))))
+    ;; macOS needs nothing here: Avalonia raises KeyDown and PointerMoved even over the libvlc
+    ;; NSView, so %on-key and the window PointerMoved handler already cover keys and idle-hide
+    ;; activity — no CGEventTap (and thus no Accessibility permission) is required.
+    ))
 
 (defun %setup-linux-keys ()
   "On Linux/X11 the libvlc video surface prevents Avalonia from raising KeyDown, so keyboard
@@ -89,17 +90,6 @@
                     "System.Action`1[[System.String, System.Private.CoreLib]]"
                     #'%native-key))
     (dotnet:static "Playa.NativeVideoInputLinux" "StartInput")))
-
-(defun %setup-macos-keys ()
-  "On macOS the libvlc NSView swallows AppKit key events before Avalonia sees them, so keyboard
-   input is captured from a CGEventTap and dispatched via %native-key. Start the tap thread up
-   front so it also works on audio-only / empty panes (no video → no Ensure())."
-  (ignore-errors
-    (dotnet:static "Playa.NativeVideoInputMac" "SetKeyHandler"
-                   (dotnet:make-delegate
-                    "System.Action`1[[System.String, System.Private.CoreLib]]"
-                    #'%native-key))
-    (dotnet:static "Playa.NativeVideoInputMac" "StartInput")))
 
 (defun %setup-win-thumbnail (win)
   "On Windows: make the Alt+Tab / taskbar thumbnail and Aero-Peek preview show a *blurred* still of

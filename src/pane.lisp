@@ -13,7 +13,7 @@
 (defstruct pane
   container inner content video-view media-player placeholder
   ;; Dedicated transport
-  strip title play-btn seek seek-fill time-label vol vol-fill
+  strip play-btn seek seek-fill time-label vol vol-fill
   (volume 100)         ; Volume 0-100 (custom bar. slider removed)
   (seeking nil)
   (mix-id -1)          ; Windows: source id of Playa.Mixer (for per-pane volume)
@@ -21,6 +21,7 @@
   left-cb right-cb     ; delegates for native hook (created once and reused)
   (repeat :off)        ; :off / :all / :one
   (shuffle nil)
+  (rate 1.0)           ; playback speed multiplier (1.0 = normal). Reapplied on tick / new track.
   mute-vol             ; volume before mute (for restoring per-pane mute)
   pending-seek         ; for post-end seek: target ms to apply once playback restarts and reaches Playing
   ab-a ab-b            ; A point / B point (ms) of A-B Repeat. Loops when both are non-nil
@@ -98,13 +99,12 @@
   (let ((bar   (dotnet:new "Avalonia.Controls.DockPanel"))
         (play  (dotnet:new "Avalonia.Controls.Button"))
         (plbtn (dotnet:new "Avalonia.Controls.Button"))
-        (title (dotnet:new "Avalonia.Controls.TextBlock"))
         (seek  (dotnet:new "Avalonia.Controls.Grid"))     ; thin track
         (fill  (dotnet:new "Avalonia.Controls.Border"))   ; progress fill
         (tl    (dotnet:new "Avalonia.Controls.TextBlock"))
         (vol   (dotnet:new "Avalonia.Controls.Grid"))     ; volume track (thin)
         (vfill (dotnet:new "Avalonia.Controls.Border")))  ; volume fill
-    (setf (pane-play-btn pane) play (pane-title pane) title
+    (setf (pane-play-btn pane) play
           (pane-seek pane) seek (pane-seek-fill pane) fill (pane-time-label pane) tl
           (pane-vol pane) vol (pane-vol-fill pane) vfill)
     (dotnet:invoke bar "set_Background" (brush "DimGray"))
@@ -119,11 +119,6 @@
     (dotnet:invoke plbtn "set_Height" 22d0)
     (dotnet:invoke plbtn "set_Padding" (dotnet:new "Avalonia.Thickness" 0d0))
     (dotnet:add-event plbtn "Click" (lambda (s e) (declare (ignore s e)) (%toggle-playlist pane)))
-    (dotnet:invoke title "set_Text" "(empty)")
-    (dotnet:invoke title "set_Foreground" (brush "Gainsboro"))
-    (dotnet:invoke title "set_FontSize" 11d0)
-    (dotnet:invoke title "set_VerticalAlignment" (valign "Center"))
-    (dotnet:invoke title "set_Margin" (dotnet:new "Avalonia.Thickness" 6d0 0d0 6d0 0d0))
     ;; thin seek track (5px tall, vertically centered) + progress fill. Click/drag to seek to position.
     (dotnet:invoke seek "set_Height" 5d0)
     (dotnet:invoke seek "set_VerticalAlignment" (valign "Center"))
@@ -172,15 +167,15 @@
                             (lambda (s e) (declare (ignore s)) (when (pane-seeking pane) (volset e))))
       (%add-pointer-handler vol "PointerReleasedEvent" "Avalonia.Input.PointerReleasedEventArgs"
                             (lambda (s e) (declare (ignore s e)) (setf (pane-seeking pane) nil))))
+    ;; The file name is NOT in the bar (it pushed the seek track off-screen when long); it goes in
+    ;; the window title instead (active pane's file — see %update-window-title).
     (dotnet:static "Avalonia.Controls.DockPanel" "SetDock" play  (dotnet:static "Avalonia.Controls.Dock" "Left"))
     (dotnet:static "Avalonia.Controls.DockPanel" "SetDock" plbtn (dotnet:static "Avalonia.Controls.Dock" "Left"))
-    (dotnet:static "Avalonia.Controls.DockPanel" "SetDock" title (dotnet:static "Avalonia.Controls.Dock" "Left"))
     (dotnet:static "Avalonia.Controls.DockPanel" "SetDock" vol   (dotnet:static "Avalonia.Controls.Dock" "Right"))
     (dotnet:static "Avalonia.Controls.DockPanel" "SetDock" tl    (dotnet:static "Avalonia.Controls.Dock" "Right"))
     (let ((c (dotnet:invoke bar "get_Children")))
       (dotnet:invoke c "Add" play)
       (dotnet:invoke c "Add" plbtn)
-      (dotnet:invoke c "Add" title)
       (dotnet:invoke c "Add" vol)
       (dotnet:invoke c "Add" tl)
       (dotnet:invoke c "Add" seek))   ; last child = remaining width
@@ -278,6 +273,27 @@ Ignore (cancel) specifications beyond the duration (libvlc becomes unstable if e
           (dotnet:invoke (pane-vol-fill pane) "set_Width" (coerce (* (/ nv 100d0) w) 'double-float))))
       (%pane-osd pane (format nil "Volume ~d" nv) 1200))))
 
+(defun %apply-pane-rate (pane)
+  "Push the pane's stored playback rate to its MediaPlayer (idempotent; also called each tick so it
+   survives a track change, which resets libvlc's rate to 1.0)."
+  (ignore-errors
+    (dotnet:invoke (pane-media-player pane) "SetRate" (coerce (pane-rate pane) 'single-float))))
+
+(defun %pane-rate-rel (pane steps)
+  "Change playback speed by steps×10% (clamped 0.25–4.0). Persisted on the pane and shown as OSD."
+  (let ((nr (max 0.25 (min 4.0 (+ (pane-rate pane) (* steps 0.1))))))
+    ;; snap to the nearest 0.1 so repeated ±10% stays on clean values (…0.9, 1.0, 1.1…).
+    (setf (pane-rate pane) (/ (fround (* nr 10)) 10))
+    (%apply-pane-rate pane)
+    (%pane-osd pane (format nil "Speed ~,2fx" (pane-rate pane)) 1200)))
+
+(defun %pane-rate-set (pane percent)
+  "Set playback speed to PERCENT% (e.g. 100 = normal, 50 = half, 200 = double). Clamped 25–400.
+   Bound to a numeric-prefixed D (100 D resets to normal), so no separate reset key is needed."
+  (setf (pane-rate pane) (/ (max 25 (min 400 percent)) 100.0))
+  (%apply-pane-rate pane)
+  (%pane-osd pane (format nil "Speed ~,2fx" (pane-rate pane)) 1200))
+
 (defun %pane-ab-cycle (pane)
   "Cycle A-B Repeat with one key: unset→A, A only→B (update A if before A), both→clear."
   (let ((tm (ignore-errors (dotnet:invoke (pane-media-player pane) "get_Time"))))
@@ -348,12 +364,17 @@ Ignore (cancel) specifications beyond the duration (libvlc becomes unstable if e
       (setf (pane-pending-seek pane) nil))
     ;; per-pane volume (0 while all-muted).
     (%apply-pane-volume pane)
+    ;; per-pane playback speed (libvlc resets rate to 1.0 on a new track, so reassert non-default).
+    (when (and playing (/= (pane-rate pane) 1.0)) (%apply-pane-rate pane))
     ;; sync the volume fill with the volume value.
     (ignore-errors
       (let ((w (dotnet:invoke (dotnet:invoke (pane-vol pane) "get_Bounds") "get_Width")))
         (dotnet:invoke (pane-vol-fill pane) "set_Width"
                        (coerce (* (/ (or (pane-volume pane) 100) 100d0) w) 'double-float))))
     ;; Hook mouse input of the libvlc video window (idempotent — re-hooks on window recreation).
+    ;; Windows/Linux only: the native video surface swallows Avalonia pointer events there. On macOS
+    ;; Avalonia raises PointerPressed/ContextRequested even over the libvlc NSView, so clicks are
+    ;; handled by the pane's own Avalonia handlers and no native hook is needed.
     (when (pane-left-cb pane)
       (cond
         ((%windows-p)
@@ -363,14 +384,7 @@ Ignore (cancel) specifications beyond the duration (libvlc becomes unstable if e
         ((%linux-x11-p)
          (ignore-errors
            (dotnet:static "Playa.NativeVideoInputLinux" "Ensure"
-                          (dotnet:invoke mp "get_XWindow") (pane-left-cb pane) (pane-right-cb pane))))
-        ((%macos-p)
-         ;; macOS: the VideoView (a NativeControlHost) owns the libvlc NSView; MediaPlayer.NSObject
-         ;; stays null, so resolve the NSView handle from the VideoView itself.
-         (ignore-errors
-           (let ((view (dotnet:static "Playa.NativeVideoInputMac" "NSViewOf" (pane-video-view pane))))
-             (dotnet:static "Playa.NativeVideoInputMac" "Ensure"
-                            view (pane-left-cb pane) (pane-right-cb pane)))))))))
+                          (dotnet:invoke mp "get_XWindow") (pane-left-cb pane) (pane-right-cb pane))))))))
 
 ;;; --- right-click menu (MenuFlyout: can be shown programmatically via ShowAt) ----------
 (defun %build-pane-menu (pane)
@@ -409,17 +423,16 @@ Ignore (cancel) specifications beyond the duration (libvlc becomes unstable if e
     (error (e) (log-err "popup" e))))
 
 (defun %popup-pane-menu (pane)
-  "For native video clicks: Avalonia does not know the pointer position, so convert the cursor screen
-coordinates recorded by NativeVideoInput into Window client coordinates and open at a Window-based offset."
+  "For native video clicks (Windows/Linux): Avalonia does not know the pointer position, so convert
+the cursor screen coordinates recorded by the native hook into Window client coordinates and open at
+a Window-based offset. macOS uses Avalonia's ContextRequested -> %popup-pane-menu-avalonia instead."
   (handler-case
       (let* ((vv    (pane-video-view pane))
              (menu  (pane-menu pane))
              (tl    (dotnet:static "Avalonia.Controls.TopLevel" "GetTopLevel" vv))
              (scale (dotnet:invoke tl "get_RenderScaling"))   ; for physical px→DIP conversion
              ;; "physical px offset from the top-left of the video window" recorded by the native hook.
-             (ni-cls (cond ((%windows-p) "Playa.NativeVideoInput")
-                           ((%macos-p)   "Playa.NativeVideoInputMac")
-                           (t            "Playa.NativeVideoInputLinux")))
+             (ni-cls (if (%windows-p) "Playa.NativeVideoInput" "Playa.NativeVideoInputLinux"))
              (lx (dotnet:static ni-cls "LastX"))
              (ly (dotnet:static ni-cls "LastY")))
         (%close-all-menus)
@@ -503,10 +516,14 @@ coordinates recorded by NativeVideoInput into Window client coordinates and open
                       (lambda (s e) (declare (ignore s e))
                         (setf *selected-pane* pane) (%apply-selection)
                         (%popup-pane-menu-avalonia pane (pane-container pane))))
-    ;; left-click selection for an empty pane (the native hook handles it during playback).
-    (dotnet:add-event border "PointerPressed"
-                      (lambda (s e) (declare (ignore s e))
-                        (setf *selected-pane* pane) (%apply-selection)))
+    ;; Left-click selects the pane. Tunnel + handledEventsToo so it fires even over the libvlc
+    ;; video surface (a plain bubbling PointerPressed on the border never sees clicks the native
+    ;; video control consumes). On macOS this replaces the CGEventTap left-click path entirely.
+    (%add-pointer-handler border "PointerPressedEvent" "Avalonia.Input.PointerPressedEventArgs"
+                          (lambda (s e) (declare (ignore s e))
+                            (setf *selected-pane* pane) (%apply-selection)))
+    ;; macOS: pane-swap drag via Avalonia pointer events (Win/Linux use the native hook instead).
+    (when (%macos-p) (%setup-macos-pane-drag pane border))
     ;; delegates for the native hook (created once. callbacks go to the UI thread).
     (setf (pane-left-cb pane)
           (dotnet:make-delegate "System.Action"
@@ -587,7 +604,8 @@ coordinates recorded by NativeVideoInput into Window client coordinates and open
                                  #())))
           (dotnet:invoke mp "Play" media))
         (setf (pane-source pane) path)
-        (ignore-errors (dotnet:invoke (pane-title pane) "set_Text" (%basename path))))
+        ;; File name shows in the window title (for the active pane), not the control bar.
+        (when (eq pane *selected-pane*) (%update-window-title)))
     (error (e) (log-err "pane-play" e))))
 
 (defun pane-advance (pane)
@@ -614,9 +632,6 @@ coordinates recorded by NativeVideoInput into Window client coordinates and open
     (ignore-errors
       (dotnet:static "Playa.NativeVideoInputLinux" "Remove"
                      (dotnet:invoke (pane-media-player pane) "get_XWindow"))))
-  (when (%macos-p)
-    (ignore-errors
-      (dotnet:static "Playa.NativeVideoInputMac" "Remove"
-                     (dotnet:static "Playa.NativeVideoInputMac" "NSViewOf" (pane-video-view pane)))))
+  ;; macOS uses no native hook (Avalonia handles pointer/keys), so nothing to unregister.
   (ignore-errors (dotnet:invoke (pane-video-view pane) "set_MediaPlayer" nil))
   (ignore-errors (dotnet:invoke (pane-media-player pane) "Dispose")))
