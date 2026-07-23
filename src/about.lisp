@@ -89,7 +89,7 @@
       (let ((gh (dotnet:new "Avalonia.Controls.Button")))
         (dotnet:invoke gh "set_Content" "GitHub")
         (dotnet:invoke gh "set_HorizontalAlignment" (halign "Left"))
-        (dotnet:add-event gh "Click" (lambda (s e) (declare (ignore s e)) (%open-url "https://github.com/snmsts/playa")))
+        (dotnet:add-event gh "Click" (lambda (s e) (declare (ignore s e)) (%open-url "https://github.com/dotcl/playa")))
         (dotnet:invoke c "Add" gh))
       (dotnet:invoke c "Add" (%about-text "Libraries" t 12))
       (dolist (d *about-deps*)

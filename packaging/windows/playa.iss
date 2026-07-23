@@ -25,7 +25,7 @@
 
 #define MyAppName "playa"
 #define MyAppPublisher "SANO Masatoshi"
-#define MyAppURL "https://github.com/snmsts/playa"
+#define MyAppURL "https://github.com/dotcl/playa"
 #define MyAppExe "playa.exe"
 
 ; Version comes from the published apphost (csproj <Version>).

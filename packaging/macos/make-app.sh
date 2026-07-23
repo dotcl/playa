@@ -75,6 +75,20 @@ VLC_VERSION="$( { [ -f "$VLC_APP_PLIST" ] && /usr/libexec/PlistBuddy -c 'Print :
 # バンドルに刻む (実行時の About は libvlc から直接読むが、これはビルド時の記録用)。
 printf '%s\n' "$VLC_VERSION" > "$LIBDST/VLC_VERSION.txt"
 echo "    libvlc  : $(lipo -archs "$LIBDST/libvlc.dylib" 2>/dev/null || echo '?')  (v$VLC_VERSION)"
+
+# 同梱した libvlc が RID と一致するか検証する。VLC.app は実行ホストのアーキで入るので、
+# arm64 のマシンで RID=osx-x64 をクロス publish すると arm64 の libvlc を x64 の .app に
+# 詰めることになり、配布して起動されるまで誰も気付かない。ここで落とす。
+case "$RID" in
+  osx-arm64) WANT_ARCH="arm64" ;;
+  osx-x64)   WANT_ARCH="x86_64" ;;
+  *) echo "!! 未知の RID: $RID" >&2; exit 1 ;;
+esac
+if ! lipo -archs "$LIBDST/libvlc.dylib" 2>/dev/null | tr ' ' '\n' | grep -qx "$WANT_ARCH"; then
+  echo "!! 同梱した libvlc に $WANT_ARCH が無い ($RID 向けのビルドなのに)。" >&2
+  echo "   VLC.app のアーキが目的と違う。$WANT_ARCH の VLC を用意し VLC_LIB_DIR / VLC_PLUGIN_DIR で指定する。" >&2
+  exit 1
+fi
 echo "    plugins : $(find "$PLUGDST" -name '*.dylib' | wc -l | tr -d ' ') dylibs"
 
 echo "==> アイコン (playa.ico -> AppIcon.icns)"
