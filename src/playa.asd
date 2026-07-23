@@ -1,7 +1,11 @@
 ;;;; player system definition. :components is the load order (earlier special variables/functions affect later ones).
 (defsystem "playa"
   :description "Video/music player built with dotcl + Avalonia + LibVLCSharp (emacs-style tiling splits)"
-  :version "0.0.1"
+  :author "SANO Masatoshi <snmsts@gmail.com>"
+  :maintainer "SANO Masatoshi <snmsts@gmail.com>"
+  :license "MIT"
+  ;; Keep in step with playa.csproj <Version> (the About dialog prefers the binary's value).
+  :version "0.1"
   :depends-on ("dotnet-class")
   :components ((:file "package")
                (:file "util")    ; Global special variables + small helpers (brush/align/log-err/%ui-post)

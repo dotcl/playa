@@ -347,6 +347,28 @@
                                  "get_ProductVersion")))
           (when (and pv (plusp (length pv))) (subseq pv 0 (or (position #\+ pv) (length pv)))))))))
 
+(defun %asm-copyright (name)
+  "LegalCopyright of assembly NAME (csproj <Copyright>), or NIL if absent/empty."
+  (ignore-errors
+    (let* ((asm (dotnet:static "System.Reflection.Assembly" "Load" name))
+           (loc (dotnet:invoke asm "get_Location")))
+      (when (and loc (plusp (length loc)))
+        (let ((cr (dotnet:invoke (dotnet:static "System.Diagnostics.FileVersionInfo" "GetVersionInfo" loc)
+                                 "get_LegalCopyright")))
+          (when (and cr (plusp (length (string-trim " " cr)))) (string-trim " " cr)))))))
+
+;;; playa's own metadata, read from its binary (csproj <Version>/<Copyright>) rather than
+;;; duplicated here — except the license, which has no FileVersionInfo field and lives in
+;;; playa.asd (:license). Fallbacks cover an unstamped/dev binary.
+(defparameter *version*
+  (or (%asm-version "playa")
+      (ignore-errors (asdf:component-version (asdf:find-system "playa")))
+      "0.1"))
+(defparameter *copyright*
+  (or (%asm-copyright "playa") "Copyright © 2026 SANO Masatoshi"))
+(defparameter *license*
+  (or (ignore-errors (asdf:system-license (asdf:find-system "playa"))) "MIT"))
+
 (defparameter *about-deps* '("DotCL.Runtime" "Avalonia" "LibVLCSharp" "NAudio")
   "Main libraries whose versions are shown in About (versions obtained from binaries via reflection).")
 
@@ -385,9 +407,10 @@
   (%show-dialog "About playa"
     (lambda (c)
       (dotnet:invoke c "Add" (%about-text "playa" t 20))
-      (dotnet:invoke c "Add" (%about-text (format nil "Version ~a" (or (%asm-version "playa") "0.1"))))
+      (dotnet:invoke c "Add" (%about-text (format nil "Version ~a" *version*)))
       (dotnet:invoke c "Add" (%about-text "A split-tile video/music player built with dotcl + Avalonia + LibVLCSharp"))
-      (dotnet:invoke c "Add" (%about-text "Copyright © 2026 SANO Masatoshi"))
+      (dotnet:invoke c "Add" (%about-text *copyright*))
+      (dotnet:invoke c "Add" (%about-text (format nil "License: ~a" *license*)))
       (let ((gh (dotnet:new "Avalonia.Controls.Button")))
         (dotnet:invoke gh "set_Content" "GitHub")
         (dotnet:invoke gh "set_HorizontalAlignment" (halign "Left"))

@@ -12,6 +12,7 @@
     <AssemblyName>playa</AssemblyName>
     <Version>0.1</Version>
     <Product>playa</Product>
+    <Authors>SANO Masatoshi</Authors>
     <Copyright>Copyright © 2026 SANO Masatoshi</Copyright>
     <ApplicationIcon>playa.ico</ApplicationIcon>
 
