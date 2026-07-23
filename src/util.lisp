@@ -79,6 +79,81 @@
 (defun %linux-x11-p () (ignore-errors (dotnet:static "Playa.NativeVideoInputLinux" "IsX11Available")))
 (defun %macos-p () (ignore-errors (dotnet:static "Playa.NativeVideoInputMac" "IsMacAvailable")))
 
+;;; --- Config directory + s-expression state files -------------------------
+;;; Every persisted file (prefs / session / keymap / recent / meta) goes through
+;;; %read-state / %write-state, so the directory rule, the atomic write and the
+;;; safe read live in exactly one place.
+
+(defun %config-dir ()
+  "Per-user config directory for playa, with a trailing separator.
+Win=%APPDATA%\\playa\\, Linux=~/.config/playa/ (XDG): GetFolderPath(ApplicationData)
+returns both correctly. Only on macOS does .NET return ~/.config, so steer to the
+Mac-native ~/Library/Application Support (dotnet/runtime#40353)."
+  (concatenate 'string
+               (if (dotnet:static "System.OperatingSystem" "IsMacOS")
+                   (concatenate 'string
+                                (dotnet:static "System.Environment" "GetFolderPath"
+                                               (dotnet:static "System.Environment+SpecialFolder" "UserProfile"))
+                                "/Library/Application Support")
+                   (dotnet:static "System.Environment" "GetFolderPath"
+                                  (dotnet:static "System.Environment+SpecialFolder" "ApplicationData")))
+               "/playa/"))
+
+(defun %legacy-config-dir ()
+  "Where the config used to live on macOS (GetFolderPath(ApplicationData) = ~/.config).
+Reads fall back here so an existing install keeps its settings; writes never go here."
+  (when (dotnet:static "System.OperatingSystem" "IsMacOS")
+    (concatenate 'string
+                 (dotnet:static "System.Environment" "GetFolderPath"
+                                (dotnet:static "System.Environment+SpecialFolder" "ApplicationData"))
+                 "/playa/")))
+
+(defun %read-sexp-file (file)
+  "Read one s-expression from FILE with *read-eval* disabled (a config file must never be
+able to execute code via #.). nil if missing, empty or corrupt."
+  (handler-case
+      (when (%file-exists file)
+        (with-open-file (s file :direction :input)
+          (let ((*read-eval* nil)) (read s nil nil))))
+    (error (e) (log-err (format nil "read ~a" file) e) nil)))
+
+(defun %atomic-write (file data)
+  "Write DATA to FILE as one s-expression, atomically: print to a temp file in the same
+directory and rename over the target. A reader (another instance, or the next launch after
+a crash mid-write) then never sees a half-written file and reset itself to defaults.
+The PID in the temp name keeps concurrent instances from clobbering each other's temp."
+  (handler-case
+      (let* ((dir (dotnet:static "System.IO.Path" "GetDirectoryName" file))
+             (tmp (concatenate 'string file "."
+                               (princ-to-string (dotnet:static "System.Environment" "ProcessId"))
+                               ".tmp")))
+        (when (and dir (plusp (length dir)))
+          (dotnet:static "System.IO.Directory" "CreateDirectory" dir))
+        (unwind-protect
+             (progn
+               ;; with-standard-io-syntax: the file must not depend on the ambient
+               ;; *print-base* / *package* / *print-readably* at write time.
+               (with-open-file (s tmp :direction :output
+                                      :if-exists :supersede :if-does-not-exist :create)
+                 (with-standard-io-syntax (prin1 data s) (terpri s)))
+               (dotnet:static "System.IO.File" "Move" tmp file t))   ; overwrite=t
+          (when (%file-exists tmp)
+            (ignore-errors (dotnet:static "System.IO.File" "Delete" tmp)))))
+    (error (e) (log-err (format nil "write ~a" file) e))))
+
+(defun %read-state (name)
+  "Read the state file NAME (relative to %config-dir, e.g. \"prefs.lisp\"), falling back to
+the legacy macOS location when the current one has no such file yet."
+  (let ((cur (concatenate 'string (%config-dir) name)))
+    (if (%file-exists cur)
+        (%read-sexp-file cur)
+        (let ((old (%legacy-config-dir)))
+          (and old (%read-sexp-file (concatenate 'string old name)))))))
+
+(defun %write-state (name data)
+  "Write DATA to the state file NAME (relative to %config-dir)."
+  (%atomic-write (concatenate 'string (%config-dir) name) data))
+
 (defun %basename (path)
   "The file name part of PATH (directory stripped)."
   (let ((sep (max (or (position #\/ path :from-end t) -1)

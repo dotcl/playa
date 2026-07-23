@@ -259,23 +259,11 @@
     (if *window* (dotnet:invoke win "ShowDialog" *window*) (dotnet:invoke win "Show"))))
 
 ;;; --- Recent Files -----------------------------------------------
-(defun %recent-path ()
-  (concatenate 'string
-               (dotnet:static "System.Environment" "GetFolderPath"
-                              (dotnet:static "System.Environment+SpecialFolder" "ApplicationData"))
-               "/playa/recent.lisp"))
 (defun %save-recent ()
-  (ignore-errors
-    (let ((path (%recent-path)))
-      (dotnet:static "System.IO.Directory" "CreateDirectory"
-                     (dotnet:static "System.IO.Path" "GetDirectoryName" path))
-      (with-open-file (s path :direction :output :if-exists :supersede :if-does-not-exist :create)
-        (write *recent* :stream s :readably t)))))
+  (%write-state "recent.lisp" *recent*))
 (defun %load-recent ()
-  (ignore-errors
-    (let ((path (%recent-path)))
-      (when (%file-exists path)
-        (let ((d (with-open-file (s path) (read s nil nil)))) (when (listp d) (setf *recent* d)))))))
+  (let ((d (%read-state "recent.lisp")))
+    (when (listp d) (setf *recent* d))))
 
 (defun %add-recent (path)
   "Add to Recent Files (dedup, newest first, capped). Save/menu refresh happens in %commit-recent."
@@ -621,46 +609,21 @@
     (when (search "Alt" mods) (push "Alt" parts))
     (format nil "~{~a+~}~a" (nreverse parts) key)))
 
-(defun %keymap-path ()
-  (concatenate 'string
-               (dotnet:static "System.Environment" "GetFolderPath"
-                              (dotnet:static "System.Environment+SpecialFolder" "ApplicationData"))
-               "/playa/keymap.lisp"))
 (defun %save-keybinds ()
-  (ignore-errors
-    (let ((path (%keymap-path)))
-      (dotnet:static "System.IO.Directory" "CreateDirectory"
-                     (dotnet:static "System.IO.Path" "GetDirectoryName" path))
-      (with-open-file (s path :direction :output :if-exists :supersede :if-does-not-exist :create)
-        (write *keybinds* :stream s :readably t)))))
+  (%write-state "keymap.lisp" *keybinds*))
 (defun %load-keybinds ()
-  (ignore-errors
-    (let ((path (%keymap-path)))
-      (when (%file-exists path)
-        (let ((d (with-open-file (s path) (read s nil nil)))) (when (listp d) (setf *keybinds* d))))))
+  (let ((d (%read-state "keymap.lisp")))
+    (when (listp d) (setf *keybinds* d)))
   (%rebuild-keymap))
 
 ;;; --- Save/restore general settings (open-mode, etc.) -------------------------------
-(defun %prefs-path ()
-  (concatenate 'string
-               (dotnet:static "System.Environment" "GetFolderPath"
-                              (dotnet:static "System.Environment+SpecialFolder" "ApplicationData"))
-               "/playa/prefs.lisp"))
 (defun %save-prefs ()
-  (ignore-errors
-    (let ((path (%prefs-path)))
-      (dotnet:static "System.IO.Directory" "CreateDirectory"
-                     (dotnet:static "System.IO.Path" "GetDirectoryName" path))
-      (with-open-file (s path :direction :output :if-exists :supersede :if-does-not-exist :create)
-        (write (list :open-mode *open-mode*) :stream s :readably t)))))
+  (%write-state "prefs.lisp" (list :open-mode *open-mode*)))
 (defun %load-prefs ()
-  (ignore-errors
-    (let ((path (%prefs-path)))
-      (when (%file-exists path)
-        (let ((d (with-open-file (s path) (read s nil nil))))
-          (when (listp d)
-            (let ((m (getf d :open-mode)))
-              (when (member m '(:append :play)) (setf *open-mode* m)))))))))
+  (let ((d (%read-state "prefs.lisp")))
+    (when (listp d)
+      (let ((m (getf d :open-mode)))
+        (when (member m '(:append :play)) (setf *open-mode* m))))))
 
 (defun %dispatch-key (key mods)
   "Core key dispatch, independent of the input source. KEY is an Avalonia-style key name
@@ -730,12 +693,6 @@
        (error (er) (log-err "native-key" er))))))
 
 ;;; --- Save/restore session (geometry = split layout only. Contents are not restored) ----
-(defun %session-path ()
-  (concatenate 'string
-               (dotnet:static "System.Environment" "GetFolderPath"
-                              (dotnet:static "System.Environment+SpecialFolder" "ApplicationData"))
-               "/playa/session.lisp"))
-
 (defun %ser (node)
   "Serialize only the geometry of the split tree (leaves are :pane markers; contents are not saved)."
   (if (%split-p node)
@@ -743,12 +700,7 @@
       :pane))
 
 (defun %save-session ()
-  (ignore-errors
-    (let ((path (%session-path)))
-      (dotnet:static "System.IO.Directory" "CreateDirectory"
-                     (dotnet:static "System.IO.Path" "GetDirectoryName" path))
-      (with-open-file (s path :direction :output :if-exists :supersede :if-does-not-exist :create)
-        (write (list :version 2 :tree (%ser *root*)) :stream s :readably t)))))
+  (%write-state "session.lisp" (list :version 2 :tree (%ser *root*))))
 
 (defun %deser (s)
   "Restore the split tree from geometry. Leaves create new empty panes (the playlist is not restored)."
@@ -758,12 +710,11 @@
 
 (defun %restore-tree ()
   "If a session file exists, restore and return the split tree. nil if none."
-  (ignore-errors
-    (let ((path (%session-path)))
-      (when (%file-exists path)
-        (let ((data (with-open-file (s path) (read s nil nil))))
-          (when (and data (getf data :tree))
-            (%deser (getf data :tree))))))))
+  (handler-case
+      (let ((data (%read-state "session.lisp")))
+        (when (and (consp data) (getf data :tree))
+          (%deser (getf data :tree))))
+    (error (e) (log-err "restore-tree" e) nil)))
 
 ;;; --- Main window --------------------------------------------------
 (defun build-main-window ()

@@ -2,7 +2,7 @@
 ;;;;
 ;;;; Identity = Playa.FileId (OpenSubtitles-style: size + head/tail 64KB hash), so the
 ;;;; same file keeps its metadata when renamed or moved. One sidecar file per id under
-;;;; <ApplicationData>/playa/meta/<id>.lisp, same readable-sexp style as recent.lisp.
+;;;; <config-dir>/meta/<id>.lisp (see %config-dir), same readable-sexp style as recent.lisp.
 ;;;;
 ;;;; Plist schema (times are libvlc milliseconds):
 ;;;;   (:size N :paths ("/last/seen/path" ...)
@@ -20,31 +20,21 @@
           (when (and id (plusp (length id)))
             (setf (gethash path *file-id-cache*) id))))))
 
-(defun %meta-path (id)
-  (concatenate 'string
-               (dotnet:static "System.Environment" "GetFolderPath"
-                              (dotnet:static "System.Environment+SpecialFolder" "ApplicationData"))
-               "/playa/meta/" id ".lisp"))
+(defun %meta-name (id)
+  "State-file name of ID's sidecar, relative to %config-dir."
+  (concatenate 'string "meta/" id ".lisp"))
 
 (defun %meta-load (id)
   "Metadata plist for ID (cached). Missing file = nil."
   (multiple-value-bind (cached hit) (gethash id *meta-cache*)
     (if hit cached
         (setf (gethash id *meta-cache*)
-              (ignore-errors
-                (let ((path (%meta-path id)))
-                  (when (%file-exists path)
-                    (let ((d (with-open-file (s path) (read s nil nil))))
-                      (when (listp d) d)))))))))
+              (let ((d (%read-state (%meta-name id))))
+                (when (listp d) d))))))
 
 (defun %meta-save (id plist)
   (setf (gethash id *meta-cache*) plist)
-  (ignore-errors
-    (let ((path (%meta-path id)))
-      (dotnet:static "System.IO.Directory" "CreateDirectory"
-                     (dotnet:static "System.IO.Path" "GetDirectoryName" path))
-      (with-open-file (s path :direction :output :if-exists :supersede :if-does-not-exist :create)
-        (write plist :stream s :readably t))))
+  (%write-state (%meta-name id) plist)
   plist)
 
 (defun file-meta (path)
