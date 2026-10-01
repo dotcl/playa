@@ -119,5 +119,5 @@
                         (pane  (or (and (>= pane-idx 0) (nth pane-idx *panes*))
                                    *selected-pane*)))
                    (when (and pane paths)
-                     (pane-add-files pane paths))))))))))))
+                     (pane-feed-files pane paths))))))))))))
 

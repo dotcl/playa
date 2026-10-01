@@ -552,7 +552,7 @@ a Window-based offset. macOS uses Avalonia's ContextRequested -> %popup-pane-men
     (%dnd-add-handler c "DropEvent"
                       (lambda (s e) (declare (ignore s))
                         (let ((paths (%dnd-paths e)))
-                          (when paths (pane-add-files pane paths)))
+                          (when paths (pane-feed-files pane paths)))
                         (dotnet:invoke e "set_Handled" t)))))
 
 (defun pane-open-files (pane paths)
