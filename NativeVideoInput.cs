@@ -36,6 +36,10 @@ public static class NativeVideoInput
     static extern IntPtr GetModuleHandle(string? name);
     [DllImport("user32.dll")]
     static extern bool GetWindowRect(IntPtr h, out RECT r);
+    [DllImport("user32.dll")]
+    static extern IntPtr WindowFromPoint(POINT p);
+    [DllImport("user32.dll")]
+    static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
 
     [StructLayout(LayoutKind.Sequential)] struct POINT { public int X, Y; }
     [StructLayout(LayoutKind.Sequential)] struct RECT { public int Left, Top, Right, Bottom; }
@@ -51,6 +55,16 @@ public static class NativeVideoInput
     static long _lastFire;
     static long _lastMove;
     static Action? _onActivity;               // Mouse movement over the video = user activity (to wake from idle-hide)
+
+    // The hook is global, so a point inside a pane's rectangle may belong to another app's window stacked
+    // on top of playa (e.g. Explorer while dragging a file out of it). Only act when the window actually
+    // under the cursor is ours; libvlc's video windows live in this process too.
+    static readonly uint _pid = (uint)Environment.ProcessId;
+    static bool OwnsPoint(POINT pt)
+    {
+        var h = WindowFromPoint(pt);
+        return h != IntPtr.Zero && GetWindowThreadProcessId(h, out var pid) != 0 && pid == _pid;
+    }
 
     // Handler that reports mouse movement over the video (native child window) as activity. The Lisp side must post to the UI thread.
     public static void SetActivityHandler(Action h) => _onActivity = h;
@@ -138,7 +152,7 @@ public static class NativeVideoInput
                             if (GetWindowRect(t.Root, out var r) && mx >= r.Left && mx < r.Right && my >= r.Top && my < r.Bottom)
                             { over = true; break; }
                     }
-                    if (over) { _lastMove = now; try { _onActivity(); } catch { } }
+                    if (over && OwnsPoint(mm.pt)) { _lastMove = now; try { _onActivity(); } catch { } }
                 }
             }
             // Pane drag&drop: track press -> move(threshold) -> release against pushed pane rectangles.
@@ -148,7 +162,7 @@ public static class NativeVideoInput
                 int x = dm.pt.X, y = dm.pt.Y;
                 if (msg == WM_LBUTTONDOWN)
                 {
-                    int id = PaneIdAt(x, y);
+                    int id = OwnsPoint(dm.pt) ? PaneIdAt(x, y) : -1;
                     _down = id >= 0; _fromId = id; _downX = x; _downY = y; _dragging = false; _overId = -1;
                 }
                 else if (msg == WM_MOUSEMOVE && _down)
@@ -163,7 +177,7 @@ public static class NativeVideoInput
                 }
                 else if (msg == WM_LBUTTONUP && _down)
                 {
-                    bool wasDrag = _dragging; int from = _fromId, to = PaneIdAt(x, y);
+                    bool wasDrag = _dragging; int from = _fromId, to = OwnsPoint(dm.pt) ? PaneIdAt(x, y) : -1;
                     _down = false; _dragging = false; _fromId = -1; _overId = -1;
                     if (wasDrag)
                     {
@@ -177,6 +191,7 @@ public static class NativeVideoInput
                 var ms = Marshal.PtrToStructure<MSLLHOOKSTRUCT>(lParam);
                 int x = ms.pt.X, y = ms.pt.Y;
                 Target? hit = null; RECT hr = default;
+                if (OwnsPoint(ms.pt))
                 lock (_lock)
                 {
                     foreach (var t in _targets)
