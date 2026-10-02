@@ -15,6 +15,8 @@
     <Authors>SANO Masatoshi</Authors>
     <Copyright>Copyright © 2026 SANO Masatoshi</Copyright>
     <ApplicationIcon>playa.ico</ApplicationIcon>
+    <!-- Denoiser.cs hands frames to RNNoise through pointers. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
 
     <!-- DotCL.Runtime's build targets precompile player.asd to fasl in-process and output
          dotcl.core + the dependency fasls + the manifest (dotcl-deps.txt) into bin/.../dotcl-fasl/.
@@ -37,6 +39,11 @@
   <ItemGroup>
     <!-- Copy to output for the runtime window/taskbar icon. -->
     <Content Include="playa.ico"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
+    <!-- RNNoise for the per-pane denoiser (Denoiser.cs). Not in git (14.8 MB): native/build-rnnoise.sh
+         builds the win-arm64 DLL. Without it, or where it does not load, the RNNoise mode is skipped. -->
+    <Content Include="native/win-arm64/rnnoise.dll" Link="rnnoise.dll" Condition="$([MSBuild]::IsOSPlatform('Windows')) And Exists('native/win-arm64/rnnoise.dll')">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
   </ItemGroup>
 
   <!-- The native libvlc package differs per OS (this is the only OS-dependent part).

@@ -90,6 +90,7 @@
    (list :prev-track "Previous"          (lambda () (when (%sel) (%pane-prev (%sel)))) "P")
    (list :mute       "Mute"        (lambda () (when (%sel) (%pane-mute-toggle (%sel)))) "M")
    (list :compress   "Compressor (even out loudness)" (lambda () (when (%sel) (%pane-compress-toggle (%sel)))) "C")
+   (list :denoise    "Noise filter: off / low cut / RNNoise" (lambda () (when (%sel) (%pane-denoise-toggle (%sel)))) "Shift+C")
    (list :mute-all   "Mute all"      #'%toggle-mute-all "Shift+M")
    (list :ab-repeat  "A-B Repeat"    (lambda () (when (%sel) (%pane-ab-cycle (%sel)))) "R")
    ;; Scenes: per-file bookmarks persisted by content id (survive rename/move). See meta.lisp.

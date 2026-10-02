@@ -22,7 +22,8 @@
     (dotnet:add-event meter "Tick"
                       (lambda (s e) (declare (ignore s e))
                         (dolist (pn *panes*)
-                          (when (pane-compress pn) (ignore-errors (%update-compressor-meter pn))))))
+                          (when (or (pane-compress pn) (pane-denoise pn))
+                            (ignore-errors (%update-compressor-meter pn))))))
     (dotnet:invoke meter "Start")))
 
 ;;; --- Automatically hide the controls when idle ------------------------------------

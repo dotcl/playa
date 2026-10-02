@@ -8,7 +8,8 @@
 // Buffering and mixing are left to NAudio's standard components (a hand-rolled ring buffer broke up
 // the audio on underrun):
 //   BufferedWaveProvider (one per pane, AddSamples from the callback)
-//   → ToSampleProvider → Compressor (per-pane, off by default) → VolumeSampleProvider (per-pane volume)
+//   → ToSampleProvider → LowCut / Denoiser (RNNoise) → Compressor (all per-pane, off by default)
+//   → VolumeSampleProvider (per-pane volume)
 //   → MixingSampleProvider (sum) → WasapiOut.
 // The output matches the device's real sample rate and we make libvlc emit at the same rate (to avoid
 // resampling / pitch drift).
@@ -39,6 +40,8 @@ public sealed class Mixer
     sealed class Source
     {
         public BufferedWaveProvider Buffer = null!;
+        public LowCut LowCut = null!;
+        public Denoiser Denoiser = null!;
         public Compressor Compressor = null!;
         public VolumeSampleProvider Volume = null!;
         // Held to keep the delegates from being garbage collected.
@@ -68,7 +71,12 @@ public sealed class Mixer
     public static int Register(MediaPlayer mp) => Instance.DoRegister(mp);
     public static void SetGain(int id, float gain) => Instance.DoSetGain(id, gain);
     public static void SetCompress(int id, bool on) => Instance.DoSetCompress(id, on);
-    // [input peak dB, output peak dB, applied gain dB] of the pane's compressor, for its meter.
+    // Noise mode: 0 off, 1 low cut (120 Hz high-pass), 2 RNNoise (with some of the original mixed back).
+    public static void SetDenoise(int id, int mode) => Instance.DoSetDenoise(id, mode);
+    // rnnoise.dll loads and the device runs at 48 kHz (what RNNoise needs).
+    public static bool DenoiseAvailable => Instance._rate == 48000 && Denoiser.LibraryAvailable;
+    // [input peak dB, output peak dB, applied gain dB, noise-stage reduction dB, voice probability]
+    // of the pane's compressor and denoiser, for its meter.
     public static float[] Meter(int id) => Instance.DoMeter(id);
 
     // Register a MediaPlayer: steal its audio into the callback as device-rate S16N/stereo and route it
@@ -81,7 +89,9 @@ public sealed class Mixer
             DiscardOnBufferOverflow = true,
             BufferDuration = TimeSpan.FromSeconds(2)
         };
-        src.Compressor = new Compressor(src.Buffer.ToSampleProvider());
+        src.LowCut = new LowCut(src.Buffer.ToSampleProvider());
+        src.Denoiser = new Denoiser(src.LowCut);
+        src.Compressor = new Compressor(src.Denoiser);
         src.Volume = new VolumeSampleProvider(src.Compressor) { Volume = 1f };
         src.PlayCb = (data, samples, count, pts) =>
         {
@@ -111,13 +121,24 @@ public sealed class Mixer
         lock (_lock) { if (id >= 0 && id < _srcs.Count) _srcs[id].Compressor.Enabled = on; }
     }
 
+    void DoSetDenoise(int id, int mode)
+    {
+        lock (_lock)
+        {
+            if (id < 0 || id >= _srcs.Count) return;
+            _srcs[id].LowCut.Enabled = mode == 1;
+            _srcs[id].Denoiser.Enabled = mode == 2;
+        }
+    }
+
     float[] DoMeter(int id)
     {
         lock (_lock)
         {
-            if (id < 0 || id >= _srcs.Count) return new float[] { -96f, -96f, 0f };
-            var c = _srcs[id].Compressor;
-            return new float[] { c.InPeakDb, c.OutPeakDb, c.GainDb };
+            if (id < 0 || id >= _srcs.Count) return new float[] { -96f, -96f, 0f, 0f, 0f };
+            var c = _srcs[id].Compressor; var d = _srcs[id].Denoiser; var l = _srcs[id].LowCut;
+            float nr = d.Enabled ? d.ReductionDb : l.Enabled ? l.ReductionDb : 0f;
+            return new float[] { c.InPeakDb, c.OutPeakDb, c.GainDb, nr, d.VoiceProb };
         }
     }
 }

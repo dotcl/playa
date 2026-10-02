@@ -43,7 +43,16 @@ public sealed class Compressor : ISampleProvider
     public int Read(float[] buffer, int offset, int count)
     {
         int n = _src.Read(buffer, offset, count);
-        if (!Enabled || n == 0) return n;
+        if (n == 0) return n;
+        if (!Enabled)
+        {
+            // Bypassed: still measure, so the meter moves when only the denoiser is on.
+            float p = 0f;
+            for (int i = offset; i < offset + n; i++) p = Math.Max(p, Math.Abs(buffer[i]));
+            InPeakDb = OutPeakDb = LinToDb(p);
+            GainDb = 0f;
+            return n;
+        }
 
         float makeup = DbToLin(MakeupDb), ceiling = DbToLin(CeilingDb);
         float knee = 0.7f * ceiling, span = ceiling - knee;

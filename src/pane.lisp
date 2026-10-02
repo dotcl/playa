@@ -18,6 +18,7 @@
   (seeking nil)
   (mix-id -1)          ; Windows: source id of Playa.Mixer (for per-pane volume)
   (compress nil)       ; Windows: even out loudness through the mixer's compressor (C)
+  (denoise nil)        ; Windows: background-noise filter, nil / :lowcut / :rnnoise (Shift+C cycles)
   comp-box comp-label comp-in comp-out   ; its meter in the bar: gain readout + in/out level bars
   (comp-in-db -96.0) (comp-out-db -96.0) ; meter levels as drawn (they fall slowly, like a VU)
   menu                 ; right-click menu (opened on border for empty pane, via native hook during playback)
@@ -204,7 +205,8 @@
     (values track fill)))
 
 (defun %build-compressor-meter (pane)
-  "[+10dB ▬▬▬ in / ▬▬▬ out]: what the compressor is doing right now. Hidden while it is off."
+  "[NR−6 +10dB ▬▬▬ in / ▬▬▬ out]: what the denoiser and the compressor are doing right now.
+Hidden while both are off."
   (let ((box (dotnet:new "Avalonia.Controls.StackPanel"))
         (bars (dotnet:new "Avalonia.Controls.StackPanel"))
         (lbl (dotnet:new "Avalonia.Controls.TextBlock")))
@@ -213,7 +215,7 @@
     (dotnet:invoke box "set_Margin" (dotnet:new "Avalonia.Thickness" 6d0 0d0 0d0 0d0))
     (dotnet:invoke box "set_IsVisible" nil)
     (dotnet:invoke lbl "set_FontSize" 10d0)
-    (dotnet:invoke lbl "set_Width" 44d0)
+    (dotnet:invoke lbl "set_Width" 72d0)
     (dotnet:invoke lbl "set_VerticalAlignment" (valign "Center"))
     (dotnet:invoke lbl "set_Foreground" (brush "Gainsboro"))
     (dotnet:invoke bars "set_VerticalAlignment" (valign "Center"))
@@ -228,20 +230,31 @@
     box))
 
 (defun %update-compressor-meter (pane)
-  "Redraw PANE's meter from Playa.Mixer.Meter (called every 100 ms while the compressor is on).
-Levels map -48..0 dBFS onto the bar; drawn levels fall 1.5 dB per tick at most, like a VU."
+  "Redraw PANE's meter from Playa.Mixer.Meter (every 100 ms while the compressor or the denoiser
+is on). Levels map -48..0 dBFS onto the bar; drawn levels fall 1.5 dB per tick at most, like a VU.
+The text: what the noise filter removed (LC = low cut, NR = RNNoise), then the gain the compressor
+applies."
   (let* ((m (dotnet:static "Playa.Mixer" "Meter" (pane-mix-id pane)))
          (in (dotnet:invoke m "GetValue" 0))
          (out (dotnet:invoke m "GetValue" 1))
-         (gain (dotnet:invoke m "GetValue" 2)))
+         (gain (dotnet:invoke m "GetValue" 2))
+         (nr (dotnet:invoke m "GetValue" 3)))
     (setf (pane-comp-in-db pane) (max in (- (pane-comp-in-db pane) 1.5))
           (pane-comp-out-db pane) (max out (- (pane-comp-out-db pane) 1.5)))
     (flet ((width (db) (coerce (* 60 (max 0 (min 1 (/ (+ db 48) 48)))) 'double-float)))
       (dotnet:invoke (pane-comp-in pane) "set_Width" (width (pane-comp-in-db pane)))
       (dotnet:invoke (pane-comp-out pane) "set_Width" (width (pane-comp-out-db pane))))
-    (dotnet:invoke (pane-comp-label pane) "set_Text" (format nil "~:[−~;+~]~ddB" (>= gain 0) (abs (round gain))))
+    (flet ((signed (x) (format nil "~:[−~;+~]~d" (>= x 0) (abs (round x)))))
+      (dotnet:invoke (pane-comp-label pane) "set_Text"
+                     (format nil "~@[~a~]~:[~; ~]~@[~adB~]~:[~;dB~]"
+                             (and (pane-denoise pane)
+                                  (format nil "~a~a" (if (eq (pane-denoise pane) :rnnoise) "NR" "LC") (signed nr)))
+                             (and (pane-denoise pane) (pane-compress pane))
+                             (and (pane-compress pane) (signed gain))
+                             (and (pane-denoise pane) (not (pane-compress pane))))))
     (dotnet:invoke (pane-comp-label pane) "set_Foreground"
-                   (brush (cond ((> gain 0.5) "LightGreen") ((< gain -0.5) "Orange") (t "Gainsboro"))))))
+                   (brush (cond ((not (pane-compress pane)) "LightSkyBlue")
+                                ((> gain 0.5) "LightGreen") ((< gain -0.5) "Orange") (t "Gainsboro"))))))
 
 (defun %pane-toggle (pane)
   "Playing→Pause / Paused→resume / Stopped or not started→Play current track (apply resume position if any)."
@@ -372,6 +385,32 @@ Ignore (cancel) specifications beyond the duration (libvlc becomes unstable if e
         (t (setf (pane-ab-a pane) nil (pane-ab-b pane) nil)
            (%pane-osd pane "A-B cleared"))))))
 
+(defun %show-audio-meter (pane)
+  "The meter is shown while the compressor or the denoiser is on."
+  (ignore-errors (dotnet:invoke (pane-comp-box pane) "set_IsVisible"
+                                (and (or (pane-compress pane) (pane-denoise pane)) t))))
+
+(defun %pane-denoise-toggle (pane)
+  "Cycle this pane's background-noise filter: off -> low cut (120 Hz high-pass: car / air
+   conditioning rumble) -> RNNoise (speech kept, the rest cut, 25% of the original mixed back) -> off.
+   Windows only; RNNoise is skipped where rnnoise.dll does not load (only a win-arm64 build exists)
+   or the device does not run at 48 kHz."
+  (if (not (and (%windows-p) (>= (pane-mix-id pane) 0)))
+      (%pane-osd pane "Noise filter: Windows only" 1200)
+      (let ((next (case (pane-denoise pane)
+                    ((nil) :lowcut)
+                    (:lowcut (and (dotnet:static "Playa.Mixer" "DenoiseAvailable") :rnnoise))
+                    (t nil))))
+        (setf (pane-denoise pane) next)
+        (dotnet:static "Playa.Mixer" "SetDenoise" (pane-mix-id pane)
+                       (case next (:lowcut 1) (:rnnoise 2) (t 0)))
+        (%show-audio-meter pane)
+        (%pane-osd pane (case next
+                          (:lowcut "Noise filter: low cut (below 120 Hz)")
+                          (:rnnoise "Noise filter: RNNoise (25% original)")
+                          (t "Noise filter OFF"))
+                   1500))))
+
 (defun %pane-compress-toggle (pane)
   "Even out this pane's loudness (Playa.Mixer's compressor: quiet speech up, shouting down).
    Windows only: elsewhere libvlc plays to the system directly, not through the mixer."
@@ -379,7 +418,7 @@ Ignore (cancel) specifications beyond the duration (libvlc becomes unstable if e
          (%pane-osd pane "Compressor: Windows only" 1200))
         (t (setf (pane-compress pane) (not (pane-compress pane)))
            (dotnet:static "Playa.Mixer" "SetCompress" (pane-mix-id pane) (and (pane-compress pane) t))
-           (ignore-errors (dotnet:invoke (pane-comp-box pane) "set_IsVisible" (and (pane-compress pane) t)))
+           (%show-audio-meter pane)
            (%pane-osd pane (if (pane-compress pane) "Compressor ON" "Compressor OFF") 1200))))
 
 (defun %pane-mute-toggle (pane)
@@ -474,6 +513,7 @@ Ignore (cancel) specifications beyond the duration (libvlc becomes unstable if e
       (add "Play / Pause" (lambda () (sel) (%pane-toggle pane)))
       (add "Show/Hide Playlist" (lambda () (sel) (%toggle-playlist pane)))
       (add "Compressor on/off" (lambda () (sel) (%pane-compress-toggle pane)))
+      (add "Noise filter: off / low cut / RNNoise" (lambda () (sel) (%pane-denoise-toggle pane)))
       (sep)
       (add "Split left/right" (lambda () (sel) (cmd-split-right)))
       (add "Split top/bottom" (lambda () (sel) (cmd-split-down)))
