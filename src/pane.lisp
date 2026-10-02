@@ -280,16 +280,27 @@ applies."
           (progn (dotnet:invoke mp "set_Volume" v)
                  (dotnet:invoke mp "set_Mute" (if (<= v 0) t nil)))))))
 
+(defun %marquee-literal (text)
+  "TEXT as literal marquee text. libvlc expands the marquee through strftime (%Y...) and its own
+$-sequences ($t = title...); a stray % ends up in the C runtime, which kills the process on a bad
+conversion (\"25% original\" -> \"% o\": FAST_FAIL_INVALID_ARG in ucrtbase, the video freezes
+first). Doubling both makes them plain characters."
+  (with-output-to-string (o)
+    (loop for c across text
+          do (when (member c '(#\% #\$)) (write-char c o))
+             (write-char c o))))
+
 (defun %pane-osd (pane text &optional (ms 1800))
   "Burn a message onto the video as an OSD (libvlc marquee). Visible even in fullscreen.
-Not shown for audio-only (no video)."
+Not shown for audio-only (no video). TEXT is shown as is (see %marquee-literal)."
   (ignore-errors
     (let ((mp (pane-media-player pane)))
       (flet ((mi (opt v) (dotnet:invoke mp "SetMarqueeInt"
                                         (dotnet:static "LibVLCSharp.Shared.VideoMarqueeOption" opt) v)))
         (mi "Enable" 1) (mi "Size" 28) (mi "Position" 4) (mi "Timeout" ms)
         (dotnet:invoke mp "SetMarqueeString"
-                       (dotnet:static "LibVLCSharp.Shared.VideoMarqueeOption" "Text") text)))))
+                       (dotnet:static "LibVLCSharp.Shared.VideoMarqueeOption" "Text")
+                       (%marquee-literal text))))))
 
 (defun %pane-seek-ms (pane ms)
   "Seek to ms. If libvlc cannot seek due to Ended/Stopped etc., replay the current track and apply
