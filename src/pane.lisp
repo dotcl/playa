@@ -17,6 +17,7 @@
   (volume 100)         ; Volume 0-100 (custom bar. slider removed)
   (seeking nil)
   (mix-id -1)          ; Windows: source id of Playa.Mixer (for per-pane volume)
+  (compress nil)       ; Windows: even out loudness through the mixer's compressor (C)
   menu                 ; right-click menu (opened on border for empty pane, via native hook during playback)
   left-cb right-cb     ; delegates for native hook (created once and reused)
   (repeat :off)        ; :off / :all / :one
@@ -310,6 +311,15 @@ Ignore (cancel) specifications beyond the duration (libvlc becomes unstable if e
         (t (setf (pane-ab-a pane) nil (pane-ab-b pane) nil)
            (%pane-osd pane "A-B cleared"))))))
 
+(defun %pane-compress-toggle (pane)
+  "Even out this pane's loudness (Playa.Mixer's compressor: quiet speech up, shouting down).
+   Windows only: elsewhere libvlc plays to the system directly, not through the mixer."
+  (cond ((not (and (%windows-p) (>= (pane-mix-id pane) 0)))
+         (%pane-osd pane "Compressor: Windows only" 1200))
+        (t (setf (pane-compress pane) (not (pane-compress pane)))
+           (dotnet:static "Playa.Mixer" "SetCompress" (pane-mix-id pane) (and (pane-compress pane) t))
+           (%pane-osd pane (if (pane-compress pane) "Compressor ON" "Compressor OFF") 1200))))
+
 (defun %pane-mute-toggle (pane)
   "Mute/unmute this pane only (toggle between volume 0 and the previous value)."
   (let ((cur (or (pane-volume pane) 100)))
@@ -401,6 +411,7 @@ Ignore (cancel) specifications beyond the duration (libvlc becomes unstable if e
              (dotnet:invoke (dotnet:invoke menu "get_Items") "Add" (dotnet:new "Avalonia.Controls.Separator"))))
       (add "Play / Pause" (lambda () (sel) (%pane-toggle pane)))
       (add "Show/Hide Playlist" (lambda () (sel) (%toggle-playlist pane)))
+      (add "Compressor on/off" (lambda () (sel) (%pane-compress-toggle pane)))
       (sep)
       (add "Split left/right" (lambda () (sel) (cmd-split-right)))
       (add "Split top/bottom" (lambda () (sel) (cmd-split-down)))

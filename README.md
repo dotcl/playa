@@ -66,6 +66,7 @@ make run ARGS=/path/to/movie.mp4    # open a file at startup
 | `K` `J` | Volume up / down (`[count]` = that value) |
 | `N` / `P` | Next / previous track |
 | `M` / `Shift+M` | Mute the pane / mute everything |
+| `C` | Compressor for the pane: evens out loudness, quiet speech up and shouting down (Windows) |
 | `[count]g` | Jump to a time — `3230g` = 32:30 |
 | `R` | A-B repeat |
 | `B` / `Shift+B` | Mark a scene here / mark a scene range (start, then end) |

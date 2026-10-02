@@ -8,7 +8,7 @@
 // Buffering and mixing are left to NAudio's standard components (a hand-rolled ring buffer broke up
 // the audio on underrun):
 //   BufferedWaveProvider (one per pane, AddSamples from the callback)
-//   → ToSampleProvider → VolumeSampleProvider (per-pane volume)
+//   → ToSampleProvider → Compressor (per-pane, off by default) → VolumeSampleProvider (per-pane volume)
 //   → MixingSampleProvider (sum) → WasapiOut.
 // The output matches the device's real sample rate and we make libvlc emit at the same rate (to avoid
 // resampling / pitch drift).
@@ -39,6 +39,7 @@ public sealed class Mixer
     sealed class Source
     {
         public BufferedWaveProvider Buffer = null!;
+        public Compressor Compressor = null!;
         public VolumeSampleProvider Volume = null!;
         // Held to keep the delegates from being garbage collected.
         public MediaPlayer.LibVLCAudioPlayCb PlayCb = null!;
@@ -66,6 +67,7 @@ public sealed class Mixer
     // Static API called from Lisp (delegates to the instance).
     public static int Register(MediaPlayer mp) => Instance.DoRegister(mp);
     public static void SetGain(int id, float gain) => Instance.DoSetGain(id, gain);
+    public static void SetCompress(int id, bool on) => Instance.DoSetCompress(id, on);
 
     // Register a MediaPlayer: steal its audio into the callback as device-rate S16N/stereo and route it
     // into this pane's buffer. Returns the source id (used by SetGain). Must be called before Play.
@@ -77,7 +79,8 @@ public sealed class Mixer
             DiscardOnBufferOverflow = true,
             BufferDuration = TimeSpan.FromSeconds(2)
         };
-        src.Volume = new VolumeSampleProvider(src.Buffer.ToSampleProvider()) { Volume = 1f };
+        src.Compressor = new Compressor(src.Buffer.ToSampleProvider());
+        src.Volume = new VolumeSampleProvider(src.Compressor) { Volume = 1f };
         src.PlayCb = (data, samples, count, pts) =>
         {
             int bytes = (int)count * Channels * 2; // S16 stereo
@@ -99,5 +102,10 @@ public sealed class Mixer
     void DoSetGain(int id, float gain)
     {
         lock (_lock) { if (id >= 0 && id < _srcs.Count) _srcs[id].Volume.Volume = gain; }
+    }
+
+    void DoSetCompress(int id, bool on)
+    {
+        lock (_lock) { if (id >= 0 && id < _srcs.Count) _srcs[id].Compressor.Enabled = on; }
     }
 }
