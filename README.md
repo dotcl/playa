@@ -74,7 +74,7 @@ make run ARGS=/path/to/movie.mp4    # open a file at startup
 | `O` / `Shift+O` | Playlist panel / recent-files panel |
 | `Return` / `Delete` | In a list: play the selection / remove it |
 | `Tab` / `Shift+Tab` | Next / previous pane |
-| `S` / `Shift+S` / `X` | Split left-right / top-bottom / close pane |
+| `S` / `Shift+S` / `X` | Split left-right / top-bottom (`[count]s` = into n panes, up to 8) / close pane |
 | `Shift+HJKL` | Swap the selected pane with its neighbour (in a list: move the selected row) |
 | `Control+O` / `Control+Shift+O` | Open file / open folder |
 | `Q` | Quit |

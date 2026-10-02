@@ -148,12 +148,18 @@
                 (%push-pane-rects)))))
 
 ;;; --- Split / close / move commands -------------------------------------
+(defparameter *max-split* 8
+  "Upper bound for a counted split (3s etc.); every pane owns a libvlc player, so a typo like 30s must not fan out.")
+
 (defun %split-add (orient)
-  "Replace the selected pane with Split{orient, [selected, new(empty)]}."
-  (let ((new (make-player-pane)))
-    (setf *root* (%replace-leaf *root* *selected-pane*
-                                (list :split orient *selected-pane* new)))
-    (%rebuild)))
+  "Replace the selected pane with Split{orient, [selected, new(empty)...]}.
+   The numeric prefix is the total number of panes (default 2, capped at *max-split*; <2 does nothing)."
+  (let ((n (min (or (%take-count) 2) *max-split*)))
+    (when (>= n 2)
+      (let ((new (loop repeat (1- n) collect (make-player-pane))))
+        (setf *root* (%replace-leaf *root* *selected-pane*
+                                    (list* :split orient *selected-pane* new)))
+        (%rebuild)))))
 
 (defun cmd-split-right () (%split-add :cols))   ; Split left/right
 (defun cmd-split-down  () (%split-add :rows))   ; Split top/bottom

@@ -74,7 +74,7 @@ make run ARGS=/path/to/movie.mp4    # 起動時にファイルを開く
 | `O` / `Shift+O` | プレイリストパネル / 最近使ったファイルのパネル |
 | `Return` / `Delete` | リスト内: 選択を再生 / 削除 |
 | `Tab` / `Shift+Tab` | 次 / 前のペイン |
-| `S` / `Shift+S` / `X` | 左右分割 / 上下分割 / ペインを閉じる |
+| `S` / `Shift+S` / `X` | 左右分割 / 上下分割（`[count]s` で n 分割、最大 8）/ ペインを閉じる |
 | `Shift+HJKL` | 選択ペインを隣と入れ替え（リスト内では行を移動） |
 | `Control+O` / `Control+Shift+O` | ファイルを開く / フォルダを開く |
 | `Q` | 終了 |
