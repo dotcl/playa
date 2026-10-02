@@ -169,6 +169,13 @@
   (handler-case
       (let ((digit (%key-digit key)))
         (cond
+          ;; A bare modifier press arrives before the key it modifies (3 then Shift then S);
+          ;; treating it as an unassigned key would throw away the count.
+          ((member key '("LeftShift" "RightShift" "LeftCtrl" "RightCtrl" "LeftAlt" "RightAlt"
+                         "LWin" "RWin" "ShiftLeft" "ShiftRight" "ControlLeft" "ControlRight"
+                         "AltLeft" "AltRight" "MetaLeft" "MetaRight")
+                   :test #'string=)
+           (return-from %dispatch-key nil))
           (digit
            (setf *pending* (concatenate 'string *pending* (string digit)))
            (%show-pending) (return-from %dispatch-key t))
