@@ -14,7 +14,16 @@
                         (dolist (pn *panes*) (ignore-errors (%pane-tick pn)))
                         (%push-pane-rects)))   ; keep drag&drop rects fresh against window move/resize
     (dotnet:invoke timer "Start")
-    (setf *transport-timer* timer)))
+    (setf *transport-timer* timer))
+  ;; Compressor meters move faster than the 500 ms transport tick can show: their own 100 ms timer,
+  ;; which only does work for panes whose compressor is on.
+  (let ((meter (dotnet:new "Avalonia.Threading.DispatcherTimer")))
+    (dotnet:invoke meter "set_Interval" (dotnet:static "System.TimeSpan" "FromMilliseconds" 100d0))
+    (dotnet:add-event meter "Tick"
+                      (lambda (s e) (declare (ignore s e))
+                        (dolist (pn *panes*)
+                          (when (pane-compress pn) (ignore-errors (%update-compressor-meter pn))))))
+    (dotnet:invoke meter "Start")))
 
 ;;; --- Automatically hide the controls when idle ------------------------------------
 ;;; Policy (user's wish): hide the transport strip / selection frame / cursor, but keep the menu.

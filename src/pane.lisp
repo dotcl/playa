@@ -18,6 +18,8 @@
   (seeking nil)
   (mix-id -1)          ; Windows: source id of Playa.Mixer (for per-pane volume)
   (compress nil)       ; Windows: even out loudness through the mixer's compressor (C)
+  comp-box comp-label comp-in comp-out   ; its meter in the bar: gain readout + in/out level bars
+  (comp-in-db -96.0) (comp-out-db -96.0) ; meter levels as drawn (they fall slowly, like a VU)
   menu                 ; right-click menu (opened on border for empty pane, via native hook during playback)
   left-cb right-cb     ; delegates for native hook (created once and reused)
   (repeat :off)        ; :off / :all / :one
@@ -174,13 +176,72 @@
     (dotnet:static "Avalonia.Controls.DockPanel" "SetDock" plbtn (dotnet:static "Avalonia.Controls.Dock" "Left"))
     (dotnet:static "Avalonia.Controls.DockPanel" "SetDock" vol   (dotnet:static "Avalonia.Controls.Dock" "Right"))
     (dotnet:static "Avalonia.Controls.DockPanel" "SetDock" tl    (dotnet:static "Avalonia.Controls.Dock" "Right"))
-    (let ((c (dotnet:invoke bar "get_Children")))
+    (let ((comp (%build-compressor-meter pane))
+          (c (dotnet:invoke bar "get_Children")))
+      (dotnet:static "Avalonia.Controls.DockPanel" "SetDock" comp (dotnet:static "Avalonia.Controls.Dock" "Right"))
       (dotnet:invoke c "Add" play)
       (dotnet:invoke c "Add" plbtn)
       (dotnet:invoke c "Add" vol)
       (dotnet:invoke c "Add" tl)
+      (dotnet:invoke c "Add" comp)    ; left of the time label; shown while the compressor is on
       (dotnet:invoke c "Add" seek))   ; last child = remaining width
     bar))
+
+(defun %meter-track (fill-brush)
+  "A thin level bar (60 x 3): (values track fill). The fill's width is set by %update-compressor-meter."
+  (let ((track (dotnet:new "Avalonia.Controls.Grid"))
+        (fill (dotnet:new "Avalonia.Controls.Border"))
+        (bg (dotnet:new "Avalonia.Media.SolidColorBrush")))
+    (dotnet:invoke bg "set_Color" (dotnet:static "Avalonia.Media.Color" "Parse" "#555555"))
+    (dotnet:invoke track "set_Background" bg)
+    (dotnet:invoke track "set_Width" 60d0)
+    (dotnet:invoke track "set_Height" 3d0)
+    (dotnet:invoke track "set_Margin" (dotnet:new "Avalonia.Thickness" 0d0 1d0 0d0 1d0))
+    (dotnet:invoke fill "set_Background" fill-brush)
+    (dotnet:invoke fill "set_HorizontalAlignment" (halign "Left"))
+    (dotnet:invoke fill "set_Width" 0d0)
+    (dotnet:invoke (dotnet:invoke track "get_Children") "Add" fill)
+    (values track fill)))
+
+(defun %build-compressor-meter (pane)
+  "[+10dB ▬▬▬ in / ▬▬▬ out]: what the compressor is doing right now. Hidden while it is off."
+  (let ((box (dotnet:new "Avalonia.Controls.StackPanel"))
+        (bars (dotnet:new "Avalonia.Controls.StackPanel"))
+        (lbl (dotnet:new "Avalonia.Controls.TextBlock")))
+    (dotnet:invoke box "set_Orientation" (dotnet:static "Avalonia.Layout.Orientation" "Horizontal"))
+    (dotnet:invoke box "set_VerticalAlignment" (valign "Center"))
+    (dotnet:invoke box "set_Margin" (dotnet:new "Avalonia.Thickness" 6d0 0d0 0d0 0d0))
+    (dotnet:invoke box "set_IsVisible" nil)
+    (dotnet:invoke lbl "set_FontSize" 10d0)
+    (dotnet:invoke lbl "set_Width" 44d0)
+    (dotnet:invoke lbl "set_VerticalAlignment" (valign "Center"))
+    (dotnet:invoke lbl "set_Foreground" (brush "Gainsboro"))
+    (dotnet:invoke bars "set_VerticalAlignment" (valign "Center"))
+    (multiple-value-bind (in-track in-fill) (%meter-track (brush "Gray"))
+      (multiple-value-bind (out-track out-fill) (%meter-track (brush "Gainsboro"))
+        (dotnet:invoke (dotnet:invoke bars "get_Children") "Add" in-track)
+        (dotnet:invoke (dotnet:invoke bars "get_Children") "Add" out-track)
+        (setf (pane-comp-in pane) in-fill (pane-comp-out pane) out-fill)))
+    (dotnet:invoke (dotnet:invoke box "get_Children") "Add" lbl)
+    (dotnet:invoke (dotnet:invoke box "get_Children") "Add" bars)
+    (setf (pane-comp-box pane) box (pane-comp-label pane) lbl)
+    box))
+
+(defun %update-compressor-meter (pane)
+  "Redraw PANE's meter from Playa.Mixer.Meter (called every 100 ms while the compressor is on).
+Levels map -48..0 dBFS onto the bar; drawn levels fall 1.5 dB per tick at most, like a VU."
+  (let* ((m (dotnet:static "Playa.Mixer" "Meter" (pane-mix-id pane)))
+         (in (dotnet:invoke m "GetValue" 0))
+         (out (dotnet:invoke m "GetValue" 1))
+         (gain (dotnet:invoke m "GetValue" 2)))
+    (setf (pane-comp-in-db pane) (max in (- (pane-comp-in-db pane) 1.5))
+          (pane-comp-out-db pane) (max out (- (pane-comp-out-db pane) 1.5)))
+    (flet ((width (db) (coerce (* 60 (max 0 (min 1 (/ (+ db 48) 48)))) 'double-float)))
+      (dotnet:invoke (pane-comp-in pane) "set_Width" (width (pane-comp-in-db pane)))
+      (dotnet:invoke (pane-comp-out pane) "set_Width" (width (pane-comp-out-db pane))))
+    (dotnet:invoke (pane-comp-label pane) "set_Text" (format nil "~:[−~;+~]~ddB" (>= gain 0) (abs (round gain))))
+    (dotnet:invoke (pane-comp-label pane) "set_Foreground"
+                   (brush (cond ((> gain 0.5) "LightGreen") ((< gain -0.5) "Orange") (t "Gainsboro"))))))
 
 (defun %pane-toggle (pane)
   "Playing→Pause / Paused→resume / Stopped or not started→Play current track (apply resume position if any)."
@@ -318,6 +379,7 @@ Ignore (cancel) specifications beyond the duration (libvlc becomes unstable if e
          (%pane-osd pane "Compressor: Windows only" 1200))
         (t (setf (pane-compress pane) (not (pane-compress pane)))
            (dotnet:static "Playa.Mixer" "SetCompress" (pane-mix-id pane) (and (pane-compress pane) t))
+           (ignore-errors (dotnet:invoke (pane-comp-box pane) "set_IsVisible" (and (pane-compress pane) t)))
            (%pane-osd pane (if (pane-compress pane) "Compressor ON" "Compressor OFF") 1200))))
 
 (defun %pane-mute-toggle (pane)

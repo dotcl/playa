@@ -17,6 +17,10 @@ public sealed class Compressor : ISampleProvider
     float _env;                         // envelope (linear peak)
 
     public volatile bool Enabled;
+
+    // Meter readings of the last block read (for the pane's meter): input and output peaks and the
+    // gain applied (makeup included), in dB. Written by the audio thread, read by the UI.
+    public volatile float InPeakDb = -96f, OutPeakDb = -96f, GainDb = 0f;
     public float ThresholdDb = -24f;
     public float Ratio = 4f;
     public float MakeupDb = 12f;
@@ -43,6 +47,7 @@ public sealed class Compressor : ISampleProvider
 
         float makeup = DbToLin(MakeupDb), ceiling = DbToLin(CeilingDb);
         float knee = 0.7f * ceiling, span = ceiling - knee;
+        float inPeak = 0f, outPeak = 0f, gainSum = 0f; int frames = 0;
         for (int i = offset; i < offset + n; i += _channels)
         {
             // Stereo-linked: the louder channel sets the gain for all of them.
@@ -55,6 +60,8 @@ public sealed class Compressor : ISampleProvider
             float over = LinToDb(_env) - ThresholdDb;
             float gainDb = over > 0f ? -over * (1f - 1f / Ratio) : 0f;
             float gain = DbToLin(gainDb) * makeup;
+            gainSum += gainDb + MakeupDb; frames++;
+            inPeak = Math.Max(inPeak, peak);
 
             for (int c = 0; c < _channels && i + c < offset + n; c++)
             {
@@ -64,8 +71,12 @@ public sealed class Compressor : ISampleProvider
                 float a = Math.Abs(s);
                 if (a > knee) s = Math.Sign(s) * (knee + span * (float)Math.Tanh((a - knee) / span));
                 buffer[i + c] = s;
+                outPeak = Math.Max(outPeak, Math.Abs(s));
             }
         }
+        InPeakDb = LinToDb(inPeak);
+        OutPeakDb = LinToDb(outPeak);
+        if (frames > 0) GainDb = gainSum / frames;
         return n;
     }
 }

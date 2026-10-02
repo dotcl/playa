@@ -68,6 +68,8 @@ public sealed class Mixer
     public static int Register(MediaPlayer mp) => Instance.DoRegister(mp);
     public static void SetGain(int id, float gain) => Instance.DoSetGain(id, gain);
     public static void SetCompress(int id, bool on) => Instance.DoSetCompress(id, on);
+    // [input peak dB, output peak dB, applied gain dB] of the pane's compressor, for its meter.
+    public static float[] Meter(int id) => Instance.DoMeter(id);
 
     // Register a MediaPlayer: steal its audio into the callback as device-rate S16N/stereo and route it
     // into this pane's buffer. Returns the source id (used by SetGain). Must be called before Play.
@@ -107,5 +109,15 @@ public sealed class Mixer
     void DoSetCompress(int id, bool on)
     {
         lock (_lock) { if (id >= 0 && id < _srcs.Count) _srcs[id].Compressor.Enabled = on; }
+    }
+
+    float[] DoMeter(int id)
+    {
+        lock (_lock)
+        {
+            if (id < 0 || id >= _srcs.Count) return new float[] { -96f, -96f, 0f };
+            var c = _srcs[id].Compressor;
+            return new float[] { c.InPeakDb, c.OutPeakDb, c.GainDb };
+        }
     }
 }
