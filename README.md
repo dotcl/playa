@@ -36,7 +36,7 @@ Almost everything — the UI and the application logic — is written in Common 
 - vi-style numeric prefixes — `3230g` seeks to 32:30, `30h` rewinds 30 s, `5e` jumps to scene #5
 - Recent files panel and menu, shared across panes
 - Controls (transport strip, selection frame, cursor) auto-hide when idle and come back on any input
-- Drag & drop files or folders onto a pane; dropping onto a specific pane loads it there
+- Drag & drop files or folders onto a pane; dropping onto a specific pane loads it there; a Playlist row dragged onto another pane is copied there
 - Customizable key bindings in the settings window, persisted to `keymap.lisp`
 - Windows: single instance (opening a file reuses the running window), per-user file association without admin rights, and a blur-free Alt+Tab / taskbar thumbnail via DWM iconic bitmaps
 - macOS: native menu bar, Finder "Open With" / Dock drop, and a self-contained `.app` that bundles libvlc

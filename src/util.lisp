@@ -25,7 +25,9 @@
 ;;; Playlist row drag-reorder state (homegrown: pointer capture + row Bounds hit testing).
 (defvar *pl-drag-pane* nil  "The pane being dragged (nil=not dragging).")
 (defvar *pl-drag-from* -1   "Source index during drag.")
-(defvar *pl-drag-y0* 0d0    "Y at press time (baseline for click/drag detection).")
+(defvar *pl-drag-x0* 0d0    "X at press time, overlay coordinates (baseline for click/drag detection).")
+(defvar *pl-drag-y0* 0d0    "Y at press time, overlay coordinates (baseline for click/drag detection).")
+(defvar *pl-drag-target* nil "Pane under the pointer while a Playlist row is dragged out of the list (nil=none).")
 (defvar *pl-drag-moved* nil "Set to t once movement exceeds the threshold = drag confirmed.")
 (defvar *pl-drag-row* nil   "The row control being dragged (for restoring semi-transparency).")
 (defvar *pl-hl-index* -1    "Index of the row highlighted as the drop target (-1=none).")

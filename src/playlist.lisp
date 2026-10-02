@@ -152,6 +152,13 @@
         (ignore-errors (dotnet:invoke (dotnet:invoke kids "get_Item" idx)
                                       "set_Background" (brush "SteelBlue")))))))
 
+(defun %pl-drop-pane (e row)
+  "The pane under the pointer of PointerEventArgs e (row holds the capture), or nil.
+   The Playlist panel sits outside every pane, so nil also means 'still over the list'."
+  (ignore-errors
+    (multiple-value-bind (x y) (%pointer-screen-xy e row)
+      (%pane-at-point x y))))
+
 (defun %playlist-reorder (pane from to)
   "Move the track at index from to position to. The current-track index follows by re-locating the track."
   (let* ((pl (copy-list (pane-playlist pane)))
@@ -210,34 +217,47 @@
                                 (dotnet:invoke (dotnet:invoke (dotnet:invoke e "GetCurrentPoint" row)
                                                               "get_Properties")
                                                "get_IsLeftButtonPressed"))
-                          (setf *pl-drag-pane* pane *pl-drag-from* i *pl-drag-moved* nil
-                                *pl-drag-row* row *pl-drag-y0* (%evt-y e *pl-list*))
+                          (multiple-value-bind (x0 y0) (%evt-xy e *overlay*)
+                            (setf *pl-drag-pane* pane *pl-drag-from* i *pl-drag-moved* nil
+                                  *pl-drag-row* row *pl-drag-x0* x0 *pl-drag-y0* y0 *pl-drag-target* nil))
                           (ignore-errors (dotnet:invoke (dotnet:invoke e "get_Pointer") "Capture" row)))))
     (dotnet:add-event row "PointerMoved"
                       (lambda (s e) (declare (ignore s))
                         (when (and (eq *pl-drag-pane* pane) (>= *pl-drag-from* 0))
-                          (let ((y (%evt-y e *pl-list*)))
-                            ;; once past the threshold, confirm drag: make the grabbed row semi-transparent + cursor-following ghost.
-                            (when (and (not *pl-drag-moved*) (> (abs (- y *pl-drag-y0*)) 4d0))
+                          (multiple-value-bind (gx gy) (%evt-xy e *overlay*)
+                            ;; once past the threshold (either axis: a drag toward a pane is mostly sideways),
+                            ;; confirm drag: make the grabbed row semi-transparent + cursor-following ghost.
+                            (when (and (not *pl-drag-moved*)
+                                       (or (> (abs (- gx *pl-drag-x0*)) 4d0) (> (abs (- gy *pl-drag-y0*)) 4d0)))
                               (setf *pl-drag-moved* t)
                               (when *pl-drag-row* (ignore-errors (dotnet:invoke *pl-drag-row* "set_Opacity" 0.4d0)))
-                              (multiple-value-bind (gx gy) (%evt-xy e *overlay*) (%ghost-show (%basename path) gx gy)))
-                            ;; highlight the drop target row + move the ghost.
+                              (%ghost-show (%basename path) gx gy))
+                            ;; move the ghost; over a pane, frame it as the drop target, else highlight the target row.
                             (when *pl-drag-moved*
-                              (multiple-value-bind (gx gy) (%evt-xy e *overlay*) (%ghost-pos gx gy))
-                              (%pl-set-target pane (%pl-index-at pane y)))))))
+                              (%ghost-pos gx gy)
+                              (let ((tgt (%pl-drop-pane e row)))
+                                (unless (eq tgt *pl-drag-target*)
+                                  (setf *pl-drag-target* tgt)
+                                  (%pane-borders (unless (eq tgt pane) tgt)))
+                                (%pl-set-target pane (if tgt -1 (%pl-index-at pane (%evt-y e *pl-list*))))))))))
     (dotnet:add-event row "PointerReleased"
                       (lambda (s e) (declare (ignore s))
                         (when (and (eq *pl-drag-pane* pane) (>= *pl-drag-from* 0))
                           (let ((from *pl-drag-from*) (moved *pl-drag-moved*)
-                                (to   (%pl-index-at pane (%evt-y e *pl-list*))))
+                                (to   (%pl-index-at pane (%evt-y e *pl-list*)))
+                                (tgt  (and *pl-drag-moved* (%pl-drop-pane e row))))
                             (ignore-errors (dotnet:invoke (dotnet:invoke e "get_Pointer") "Capture" nil))
                             ;; restore visual state (rows are rebuilt on reorder, but restore explicitly for the jump case).
                             (%ghost-hide)
                             (%pl-set-target pane -1)
+                            (when *pl-drag-target* (%pane-borders nil))
                             (when *pl-drag-row* (ignore-errors (dotnet:invoke *pl-drag-row* "set_Opacity" 1.0d0)))
-                            (setf *pl-drag-pane* nil *pl-drag-from* -1 *pl-drag-moved* nil *pl-drag-row* nil)
-                            (if moved (%playlist-reorder pane from to) (%playlist-jump pane from))))))
+                            (setf *pl-drag-pane* nil *pl-drag-from* -1 *pl-drag-moved* nil *pl-drag-row* nil
+                                  *pl-drag-target* nil)
+                            (cond ((not moved) (%playlist-jump pane from))
+                                  ;; dropped on a pane: copy the track there, following *open-mode*; its own pane is a no-op.
+                                  (tgt (unless (eq tgt pane) (pane-feed-files tgt (list path))))
+                                  (t (%playlist-reorder pane from to)))))))
     (let ((c (dotnet:invoke row "get_Children")))
       (dotnet:invoke c "Add" dur)
       (dotnet:invoke c "Add" title))

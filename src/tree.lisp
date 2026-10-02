@@ -280,13 +280,17 @@
   "Highlight the drop-target pane (index idx) during a drag; idx<0 restores normal selection."
   (if (< idx 0)
       (%apply-selection)
-      (let ((target (nth idx *panes*)))
-        (dolist (p *panes*)
-          (ignore-errors
-            (dotnet:invoke (pane-container p) "set_BorderBrush"
-                           (cond ((eq p target)         (brush "Orange"))
-                                 ((eq p *selected-pane*) (brush "DodgerBlue"))
-                                 (t                       (brush "Transparent")))))))))
+      (%pane-borders (nth idx *panes*))))
+
+(defun %pane-borders (target)
+  "Frame TARGET in orange and the selection in blue. Unlike %apply-selection this does not
+   re-render the shared panels, so it is safe while a Playlist row is being dragged."
+  (dolist (p *panes*)
+    (ignore-errors
+      (dotnet:invoke (pane-container p) "set_BorderBrush"
+                     (cond ((eq p target)         (brush "Orange"))
+                           ((eq p *selected-pane*) (brush "DodgerBlue"))
+                           (t                       (brush "Transparent")))))))
 
 (defun %pane-drop (from to)
   "Swap the dragged pane (index from) with the drop target (index to). Selection follows the dragged pane."
