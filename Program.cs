@@ -51,7 +51,7 @@ internal static class Program
 
             // Pass the first argument (optional: a file to open at startup). run-player blocks until the window is closed.
             object? target = files.Length > 0 ? files[0] : null;
-            DotclHost.Call("RUN-PLAYA", target);
+            DotclHost.Call("PLAYA:RUN-PLAYA", target);
         }
         catch (Exception ex)
         {

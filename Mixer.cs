@@ -84,10 +84,9 @@ public sealed class Mixer
     int DoRegister(MediaPlayer mp)
     {
         var src = new Source();
-        src.Buffer = new BufferedWaveProvider(new WaveFormat(_rate, 16, Channels))
+        src.Buffer = new BufferedWaveProvider(new WaveFormat(_rate, 16, Channels), TimeSpan.FromSeconds(2))
         {
-            DiscardOnBufferOverflow = true,
-            BufferDuration = TimeSpan.FromSeconds(2)
+            DiscardOnBufferOverflow = true
         };
         src.LowCut = new LowCut(src.Buffer.ToSampleProvider());
         src.Denoiser = new Denoiser(src.LowCut);

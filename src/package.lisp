@@ -1,6 +1,6 @@
 ;;;; package.lisp — player package definition + require of contrib for define-class.
 ;;;;
-;;;; The dotcl host (player.exe) calls DotclHost.Call("RUN-PLAYA"), and the Lisp side
+;;;; The dotcl host (player.exe) calls DotclHost.Call("PLAYA:RUN-PLAYA"), and the Lisp side
 ;;;; launches Avalonia's AppBuilder. The UI/logic is all Lisp, playback is LibVLCSharp.
 
 (defpackage :playa

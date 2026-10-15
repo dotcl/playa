@@ -32,8 +32,9 @@
     <PackageReference Include="LibVLCSharp.Avalonia" Version="3.9.*" />
     <!-- Windows-only custom audio mixer output (per-pane volume). The assembly restores on all OSes,
          but it only runs on Windows (other OSes use libvlc's native volume). -->
-    <PackageReference Include="NAudio" Version="2.*" />
-    <PackageReference Include="DotCL.Runtime" Version="0.1.13" />
+    <PackageReference Include="NAudio" Version="2.4.0" />
+    <PackageReference Include="NAudio.Wasapi" Version="2.4.0" />
+    <PackageReference Include="DotCL.Runtime" Version="0.1.33" />
   </ItemGroup>
 
   <ItemGroup>
