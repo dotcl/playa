@@ -726,6 +726,12 @@ a Window-based offset. macOS uses Avalonia's ContextRequested -> %popup-pane-men
         (let ((media (dotnet:new "LibVLCSharp.Shared.Media" (%ensure-libvlc) path
                                  (dotnet:static "LibVLCSharp.Shared.FromType" "FromPath")
                                  #())))
+          ;; The marquee settings live on the player and libvlc rebuilds the filter (timeout
+          ;; included) with each new video output, so the last OSD would flash again on every
+          ;; track. %pane-osd re-enables it.
+          (ignore-errors
+            (dotnet:invoke mp "SetMarqueeInt"
+                           (dotnet:static "LibVLCSharp.Shared.VideoMarqueeOption" "Enable") 0))
           (dotnet:invoke mp "Play" media))
         (setf (pane-source pane) path)
         ;; File name shows in the window title (for the active pane), not the control bar.
