@@ -78,7 +78,7 @@ cp -R "$HERE/bin/." "$SHARE/"
 cat > "$BIN_DIR/$APP" <<'LAUNCHER'
 #!/usr/bin/env bash
 APP_DIR="$HOME/.local/share/playa"
-if [ -z "${PLAYA_SKIP_LIBVLC_CHECK:-}" ] && ! ldconfig -p 2>/dev/null | grep -q 'libvlc\.so'; then
+if [ -z "${PLAYA_SKIP_LIBVLC_CHECK:-}" ] && ! "$(command -v ldconfig || echo /sbin/ldconfig)" -p 2>/dev/null | grep 'libvlc\.so' >/dev/null; then
   echo "playa: libvlc not found -- playback needs the system VLC." >&2
   echo "  sudo apt install vlc     (Debian/Ubuntu)" >&2
   echo "  sudo dnf install vlc     (Fedora)" >&2
@@ -89,7 +89,9 @@ exec "$APP_DIR/playa" "$@"
 LAUNCHER
 chmod +x "$BIN_DIR/$APP"
 
-cp "$HERE/$APP.desktop" "$APPS_DIR/"
+# Exec as an absolute path: the desktop session's PATH need not include
+# ~/.local/bin (Debian's lightdm session does not read ~/.profile).
+sed "s|^Exec=$APP |Exec=$BIN_DIR/$APP |" "$HERE/$APP.desktop" > "$APPS_DIR/$APP.desktop"
 cp "$HERE/$APP.png" "$ICONS_DIR/"
 update-desktop-database "$APPS_DIR" 2>/dev/null || true
 
@@ -99,7 +101,7 @@ echo "  data   : $SHARE"
 echo "  If ~/.local/bin is not in PATH, add it to your shell config."
 
 # playback needs the system libvlc; say so now rather than at first launch.
-if ! ldconfig -p 2>/dev/null | grep -q 'libvlc\.so'; then
+if ! "$(command -v ldconfig || echo /sbin/ldconfig)" -p 2>/dev/null | grep 'libvlc\.so' >/dev/null; then
   echo
   echo "  NOTE: libvlc was not found. playa plays through the system VLC:"
   echo "        sudo apt install vlc     (Debian/Ubuntu)"

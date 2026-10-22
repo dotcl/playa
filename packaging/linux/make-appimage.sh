@@ -78,7 +78,7 @@ export DOTNET_BUNDLE_EXTRACT_BASE_DIR="${HOME}/.cache/playa"
 
 # Playback needs the distro's libvlc. Without this check the failure surfaces as a
 # TypeInitializationException from LibVLCSharp, which tells a user nothing.
-if [ -z "${PLAYA_SKIP_LIBVLC_CHECK:-}" ] && ! ldconfig -p 2>/dev/null | grep -q 'libvlc\.so'; then
+if [ -z "${PLAYA_SKIP_LIBVLC_CHECK:-}" ] && ! "$(command -v ldconfig || echo /sbin/ldconfig)" -p 2>/dev/null | grep 'libvlc\.so' >/dev/null; then
   echo "playa: libvlc not found -- playback needs the system VLC." >&2
   echo "  sudo apt install vlc     (Debian/Ubuntu)" >&2
   echo "  sudo dnf install vlc     (Fedora)" >&2
