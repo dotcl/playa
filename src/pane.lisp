@@ -675,7 +675,11 @@ a Window-based offset. macOS uses Avalonia's ContextRequested -> %popup-pane-men
                         (dotnet:invoke e "set_Handled" t)))
     (%dnd-add-handler c "DropEvent"
                       (lambda (s e) (declare (ignore s))
-                        (let ((paths (%dnd-paths e)))
+                        ;; A dropped folder becomes its media files (top level only, like Open Folder).
+                        (let ((paths (loop for p in (%dnd-paths e)
+                                           append (if (dotnet:static "System.IO.Directory" "Exists" p)
+                                                      (%dir-media-files p)
+                                                      (list p)))))
                           (when paths (pane-feed-files pane paths)))
                         (dotnet:invoke e "set_Handled" t)))))
 
