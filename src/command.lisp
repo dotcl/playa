@@ -93,6 +93,10 @@
    (list :denoise    "Noise filter: off / low cut / RNNoise" (lambda () (when (%sel) (%pane-denoise-toggle (%sel)))) "Shift+C")
    (list :mute-all   "Mute all"      #'%toggle-mute-all "Shift+M")
    (list :ab-repeat  "A-B Repeat"    (lambda () (when (%sel) (%pane-ab-cycle (%sel)))) "R")
+   (list :shuffle    "Shuffle"
+         (lambda () (when (%sel)
+                      (%toggle-shuffle (%sel))
+                      (%pane-osd (%sel) (if (pane-shuffle (%sel)) "Shuffle On" "Shuffle Off")))) "Z")
    ;; Scenes: per-file bookmarks persisted by content id (survive rename/move). See meta.lisp.
    (list :scene-mark  "Scene: Mark here"  (lambda () (when (%sel) (%scene-mark (%sel)))) "B")
    (list :scene-range "Scene: Mark range (start / end)"

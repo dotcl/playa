@@ -70,6 +70,7 @@ make run ARGS=/path/to/movie.mp4    # open a file at startup
 | `Shift+C` | Noise filter for the pane: off → low cut (below 120 Hz) → RNNoise (25% original mixed back) (Windows) |
 | `[count]g` | Jump to a time — `3230g` = 32:30 |
 | `R` | A-B repeat |
+| `Z` | Shuffle the pane's playlist on / off |
 | `B` / `Shift+B` | Mark a scene here / mark a scene range (start, then end) |
 | `E` / `Shift+E` / `Control+B` | Next scene (`[count]e` = scene #n) / previous / delete nearest |
 | `F` | Fullscreen |
