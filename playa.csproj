@@ -15,6 +15,7 @@
     <Authors>SANO Masatoshi</Authors>
     <Copyright>Copyright © 2026 SANO Masatoshi</Copyright>
     <ApplicationIcon>playa.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
     <!-- Denoiser.cs hands frames to RNNoise through pointers. -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
 
